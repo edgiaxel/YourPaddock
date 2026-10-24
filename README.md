@@ -130,9 +130,24 @@ cd frontend && npm run lint && npm run build
 
 Backend tests use a throwaway Postgres from `pixeltable-pgserver`. They do not use your Neon URL. Live source tests stay off unless you set `RUN_LIVE_SOURCE_TESTS=1`.
 
+## Partners
+
+Each one is off until its variable is set, except Neon and the model, which the briefing and Ask Paddock need.
+
+| Partner | What it does here |
+|---|---|
+| Gemma via Ollama | `gemma3:4b` writes claim extraction and Ask Paddock answers. `LLM_PROVIDER=ollama` is explicit. The app does not switch to Gemini if Ollama fails. |
+| Neon | Postgres for articles, content hashes, stories, claims, investigations, and Jolpica race tables. `DATABASE_URL` is the pooled string. Alembic uses the unpooled string. |
+| Render | Hosts the API and the static site. The live briefing is [your-paddock-web.onrender.com](https://your-paddock-web.onrender.com). The host sets `LLM_PROVIDER=none`, so Ask Paddock there does not call Gemma. A free cron plan was rejected, so the 6-hour refresh is not scheduled. |
+| Sentry | Errors and a sample of API traces. Configured when `SENTRY_DSN` is set. The frontend sends events only when `VITE_SENTRY_DSN` is set. Article text, cookies, and authorization headers are scrubbed. Source-map upload needs `SENTRY_AUTH_TOKEN`, which is separate and not required for error reporting. |
+| Browserbase | Fetch reads the public FIA documents index (titles and links only) when `BROWSERBASE_API_KEY` is set. Those documents stay out of the news list. Search is the fallback for extra Ask links, and only if SerpApi is not set. Browser sessions are not used. |
+| SerpApi | If you tick "Search for extra source links", Ask Paddock requests a bounded set of links. Those links are unverified and are not citations. |
+
+`GET /api/v1/integrations/status` reports which of Sentry, SerpApi, and Browserbase are configured. It returns booleans only.
+
 ## Deploy
 
-`render.yaml` describes three Render services on the free plan: the API, the static site, and a refresh every 6 hours. The blueprint sets `LLM_PROVIDER=none` because Render cannot reach Ollama on your laptop. The hosted site can show the briefing. Ask Paddock on Render stays off unless you set `LLM_PROVIDER=gemini` and `GEMINI_API_KEY` on purpose.
+`render.yaml` describes the API, the static site, and a refresh every 6 hours. The blueprint sets `LLM_PROVIDER=none` because Render cannot reach Ollama on your laptop. The hosted site can show the briefing. Ask Paddock on Render stays off unless you set `LLM_PROVIDER=gemini` and `GEMINI_API_KEY` on purpose.
 
 After the repo is on GitHub:
 

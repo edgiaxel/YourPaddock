@@ -811,7 +811,7 @@ Do work in vertical slices. Every stage should end in a runnable, tested state. 
 
 ### Stage 7 — Sentry and optional Browserbase/SerpApi
 
-- **Status:** Sentry is wired for the API and the frontend and stays off without a DSN. SerpApi and Browserbase Search run only when Ask Paddock is asked to discover links, and those links are not treated as evidence. Browser sessions are not used: the current sources work over HTTP, and a session also needs `BROWSERBASE_PROJECT_ID`. Render is documented in `render.yaml` and has not been deployed. Source-map upload needs `SENTRY_AUTH_TOKEN`, which is not configured.
+- **Status (2026-10-25):** Sentry is configured. The live API reports `sentry: true`, `serpapi: true`, `browserbase_search: true`, and `browserbase_sessions: false`. SerpApi runs only when Ask asks for extra links, and those links are not evidence. Browserbase Fetch reads the FIA documents index. Browser sessions are not used. Source-map upload needs `SENTRY_AUTH_TOKEN`, which is not set. The API and static site are on Render. The cron was not created because the free plan was rejected.
 - Instrument backend spans and errors with Sentry; verify privacy-safe payloads.
 - Add Browserbase/Stagehand only for a tested source that genuinely requires browser retrieval.
 - Add SerpApi only for bounded query discovery if its promotional access/credits are confirmed.

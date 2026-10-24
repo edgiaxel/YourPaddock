@@ -1,263 +1,171 @@
 # Your Paddock
 
-**Every development. One briefing. Understand the story behind the timing screen.**
+Every development. One briefing. Understand the story behind the timing screen.
 
-Your Paddock is a Formula 1 intelligence dashboard and evidence-grounded research agent. It monitors a curated set of F1 sources, detects new or changed items, organizes developments into story timelines, and uses an open-weight language model to answer questions with source links.
+Your Paddock is a Formula 1 briefing app. It pulls the calendar, results, and standings from Jolpica, and headlines from Formula 1, BBC Sport, Motorsport.com, Autosport, and RaceFans. New and changed articles are stored with a content hash so a refresh does not invent a second copy of the same story. Ask Paddock answers a question from those stored articles. Citations are checked against the evidence pack before they are shown. If no article states the exact point, the answer is labeled as an assumption drawn from the closest pieces.
 
-> **Prototype status:** early-stage project. Source coverage, API access, deployment, and model quality must be verified before treating any feature as production-ready.
+This is an independent fan project. It is not affiliated with Formula 1, the FIA, teams, or drivers.
 
-## Features
+## What you need
 
-- **Overview:** next Grand Prix, championship snapshot, newest important developments, refresh status, and Ask Paddock entry.
-- **News & Timeline:** source-linked items with filters and “new since last check” state.
-- **Story detail:** a dated evidence timeline showing how a development evolved across sources.
-- **Ask Paddock:** investigate a question using retrieved source items and claims; citations must resolve to actual evidence.
-- **Race Centre:** calendar, results, driver standings, and constructors’ standings from structured data where supported.
-- **Change-aware ingestion:** hash and version source items; skip unchanged content rather than summarizing it repeatedly.
-- **Source health:** distinguish “no new updates” from failed or unavailable sources.
-- **Dark/light theme:** responsive premium motorsport editorial design with a centered floating navigation island.
+- Python 3.13 (tested with 3.13.5) and `pip`
+- Node.js 20 or newer (tested with 24) and npm
+- A Postgres database. The app is written for [Neon](https://neon.com) Lakebase Postgres. A local Postgres works if you set `DATABASE_URL` yourself.
+- Optional, for Ask Paddock and claim extraction: [Ollama](https://ollama.com) with `gemma3:4b`
+- Optional: a Sentry DSN, a Browserbase API key (FIA document titles), a SerpApi key (extra search links)
 
-## Planned stack
+The API starts without the optional keys. Ask Paddock needs `LLM_PROVIDER=ollama` and a running Ollama, or an explicit `LLM_PROVIDER=gemini` plus `GEMINI_API_KEY`. It does not switch providers on its own.
 
-- Frontend: React, TypeScript, Vite, Tailwind CSS, React Router, TanStack Query.
-- Backend: Python, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, HTTPX.
-- Database: Neon serverless PostgreSQL.
-- Open-weight model: Gemma via Ollama for local inference where supported.
-- Optional model provider: Gemini API, only when explicitly configured.
-- Optional partners: Sentry Agent Tracing, Browserbase/Stagehand, SerpApi, Render.
+## Configure
 
-See [`PROJECT_BRIEF.md`](PROJECT_BRIEF.md) for architecture, data model, design system, routes, source strategy, and stage-by-stage implementation plan. See [`AGENTS.md`](AGENTS.md) for coding-agent rules.
+From the repo root:
 
-## Repository layout
-
-The intended monorepo layout is:
-
-```text
-.
-├── PROJECT_BRIEF.md
-├── README.md
-├── AGENTS.md
-├── .env.example
-├── .gitignore
-├── frontend/
-└── backend/
+```bash
+cp .env.example .env
 ```
 
-The actual repository may differ. Inspect existing files before creating or moving directories.
-
-## Prerequisites
-
-- Node.js LTS and npm (or the package manager already established by the repository).
-- Python version compatible with the pinned backend dependencies.
-- Neon PostgreSQL database and connection string.
-- Optional: Ollama with an installed Gemma model for local AI features.
-- Optional: accounts/API keys for Sentry, Browserbase, and SerpApi.
-
-## Configuration
-
-Create a local `.env` from `.env.example` and fill only the credentials you actually configure. Never commit `.env` or real API keys.
-
-Example variables (the implementation may evolve):
+Fill these in `.env`. Leave the rest blank unless you use that integration.
 
 ```dotenv
 APP_ENV=development
-APP_NAME=Your Paddock
-API_PREFIX=/api/v1
 FRONTEND_ORIGIN=http://localhost:5173
 
-DATABASE_URL=
+DATABASE_URL=postgresql://USER:PASSWORD@HOST-pooler.REGION.aws.neon.tech/neondb?sslmode=require
+DATABASE_URL_DIRECT=postgresql://USER:PASSWORD@HOST.REGION.aws.neon.tech/neondb?sslmode=require
 
 LLM_PROVIDER=ollama
-OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_BASE_URL=http://127.0.0.1:11434
 OLLAMA_MODEL=gemma3:4b
-GEMINI_API_KEY=
-GEMINI_MODEL=
-
-SENTRY_DSN=
-BROWSERBASE_API_KEY=
-BROWSERBASE_PROJECT_ID=
-SERPAPI_API_KEY=
-
-SOURCE_USER_AGENT="YourPaddockBot/0.1 (open-source F1 briefing prototype)"
-SOURCE_HTTP_TIMEOUT_SECONDS=20
-SOURCE_MAX_ITEMS_PER_RUN=100
-# More ingestion settings (retries, rate limits, cooldown): see .env.example
 ```
 
-These are configuration names, not all required secrets. `OLLAMA_MODEL` must match a model actually installed in Ollama. Do not silently route local prompts to a hosted provider if local inference fails.
+`DATABASE_URL` is the pooled Neon string (the host contains `-pooler`). The API uses it. `DATABASE_URL_DIRECT` is the unpooled string. Alembic uses it so migrations do not go through the pooler. If you only have one string, set `DATABASE_URL` and leave the direct one empty. The app also accepts `DATABASE_URL_UNPOOLED` as the direct string.
 
-### Database
+Do not commit `.env`. Anything named `VITE_*` is baked into the browser bundle, so never put a database URL or a private key there. A Sentry DSN in `VITE_SENTRY_DSN` is public by design.
 
-Stack: Neon PostgreSQL, SQLAlchemy 2.x (async engine for the API, sync engine for Alembic) on a single driver, **psycopg 3**. Alembic is the only schema-management mechanism; the application never creates or drops tables.
+## Run
 
-**1. Configure the connection**
-
-1. Create a Neon project and database (or reuse yours).
-2. In `.env` (repo root; `backend/.env` also works), set:
-   - `DATABASE_URL` — Neon's **pooled** string (host contains `-pooler`). Used by the running API.
-   - `DATABASE_URL_DIRECT` — Neon's **unpooled** string. Used only by Alembic, because DDL should not go through PgBouncer. Optional; migrations fall back to `DATABASE_URL` with a warning.
-3. Paste the strings exactly as Neon shows them (`postgresql://…?sslmode=require`). The app maps them to psycopg 3, defaults Neon hosts to `sslmode=require`, passes `channel_binding` through, and turns off psycopg's prepared-statement auto-prepare on pooled endpoints (PgBouncer transaction mode).
-
-Credentials are read as secrets and never logged or returned by the API. If `DATABASE_URL` is unset the API still starts (database-backed endpoints answer `503 database_not_configured`), except with `APP_ENV=production`, where startup fails.
-
-**2. Create / update the schema** (run from `backend/`, venv active)
+Two terminals, after the database schema exists.
 
 ```bash
-alembic upgrade head      # initialise an empty database, or apply pending migrations; safe to repeat
-alembic current           # show the applied revision
-alembic check             # fail if the models differ from the migrations
-alembic history           # list revisions
-```
-
-Create a new migration after changing a model:
-
-```bash
-alembic revision --autogenerate -m "describe the change"   # then review the generated file
-alembic upgrade head
-```
-
-Rules: never edit an applied migration; review autogenerated output; the initial migration's `downgrade()` drops every table and refuses to run unless `ALLOW_DESTRUCTIVE_MIGRATIONS=1` is set. Only set that against a disposable database — never against Neon data you care about. Run a migration against a Neon branch first when the change is non-trivial.
-
-**3. Verify**
-
-- `GET /api/v1/health/db` → `200 {"status":"ok","latency_ms":…}` or `503` with `unavailable` / `not_configured`. It reports status only, never connection details. It is separate from `/health` (liveness) so uptime pings do not keep a scale-to-zero Neon compute awake.
-- `GET /api/v1/sources` and `GET /api/v1/refresh/latest` are the first database-backed endpoints.
-
-**Code layout** (`backend/app/db/`): `models/` (ORM), `repositories/` (all queries; they `flush` only, callers own the transaction), `session.py` (engine, `Database.session_scope()` = commit on success / roll back on error, health check), `url.py` (URL normalisation for Neon). Request/response contracts live in `backend/app/schemas/`.
-
-Neon is selected because this project's core data is relational: races, drivers, constructors, standings, source items, claims, story links, and refresh runs. PostgreSQL JSONB holds only flexible metadata. Supabase is an alternative, but do not configure both unless a real need emerges.
-
-## Local development
-
-The exact commands depend on the package scripts and pinned dependencies committed by implementation. The expected workflow is:
-
-### Backend
-
-```bash
-cd backend
+# terminal 1, from backend/
 python -m venv .venv
-# Linux/macOS
 source .venv/bin/activate
-# Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+alembic upgrade head
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-If the repository uses `pyproject.toml` or `uv`, follow that lockfile instead of installing a second dependency path. Once the API runs, check `http://127.0.0.1:8000/health` and `http://127.0.0.1:8000/docs`.
-
-### Frontend
-
 ```bash
-cd frontend
+# terminal 2, from frontend/
 npm install
 npm run dev
 ```
 
-The Vite development server is expected at `http://localhost:5173`. Configure its API base URL according to the implemented setup; never expose secret keys through `VITE_*` variables because Vite-prefixed variables are shipped to the browser.
+Open http://127.0.0.1:5173. The Vite server proxies `/api` to the API on port 8000, so you do not set `VITE_API_BASE_URL` for local development.
 
-### Local Gemma with Ollama (optional)
-
-1. Install and start Ollama.
-2. Pull a Gemma model compatible with your hardware and the implementation's structured-output needs. Example only: `ollama pull gemma3:4b`.
-3. Set `LLM_PROVIDER=ollama`, `OLLAMA_BASE_URL`, and the exact local model name.
-4. Test the model adapter independently before invoking it from the refresh pipeline.
-
-If the hosted backend is deployed to Render, it cannot automatically reach Ollama running on a developer's private machine. Configure an accessible hosted provider deliberately or keep AI functions local-only. Clearly disclose which path the demo uses.
-
-## Data sources and attribution
-
-Verified on 2026-10-24 (re-verify before relying on a source; terms and feeds change):
-
-| Source | Access | Status | Notes |
-|---|---|---|---|
-| Jolpica-F1 (`api.jolpi.ca/ergast/f1`) | documented JSON API | **implemented** (calendar, sessions, results, driver and constructor standings) | Non-commercial CC BY-NC-SA 4.0; commercial use needs the maintainers' permission. Limits: 4 req/s burst, 500 req/hour sustained. A full refresh uses ~7 requests, spaced 1 s apart. Attribution is stored on the source row. |
-| Official F1 news RSS (`formula1.com/rss/news/latest.rss`) | RSS 2.0 | **implemented** (title, description, link) | `robots.txt` allows `/`. The feed has **no publication dates**, so `published_at` stays NULL. F1's RSS Terms of Use: non-commercial only, content must not be modified, must link straight to the original page. |
-| FIA documents (`fia.com/documents/...`) | server-rendered HTML, no feed | **not implemented** | `robots.txt` sets `Crawl-delay: 10` (workable) and pages carry real "Published on" times, but they are labelled "CET" even on a CEST date, so the UTC conversion is ambiguous. Needs a decision before scraping. |
-| FastF1 | Python library on unofficial F1 live-timing data | **not implemented** | Optional per the project brief; adds a heavy dependency and an unofficial data path. Its schedule data comes from Jolpica anyway. |
-| RacingNews365 | HTML/RSS | **not implemented** | Not reachable from the development environment (connection timed out for `robots.txt` and the homepage), so access rules could not be verified. |
-| formula1.com results/standings/calendar pages | HTML | **not implemented** | Covered by Jolpica for now; official pages are not a documented API. |
-
-Source rights recorded in the `sources` table: terms URL, date terms were reviewed, attribution text, owner, and rate limit. Items store only metadata, a capped excerpt (1000 characters), the original URL, and a content fingerprint. Both enabled sources are **non-commercial-use only**; revisit this before any commercial deployment.
-
-Do not bypass paywalls, logins, CAPTCHAs, or anti-bot controls (a 401/403/451 is recorded as `blocked` and never retried). Do not mirror full copyrighted articles. Source adapters must report failures honestly.
-
-## Ingestion and refresh
-
-Adapters (`backend/app/sources/`) only fetch and parse into a common normalized contract; `RefreshService` (`backend/app/services/refresh_service.py`) persists, detects changes, and records results. One pipeline serves both manual and scheduled refreshes.
-
-**Change detection.** News items are keyed by stable external ID (the article id in the URL) or canonical URL, with a `content_hash` over title + excerpt. Same hash: unchanged (only `last_seen_at` moves). Different hash: the item is updated in place and a `source_item_versions` row is added; an edit that changes the URL slug still matches by external ID. Reverting to previously seen content creates no new version, which is what later AI extraction should key on. Structured data (races, sessions, results, standings) is upserted by natural key and rows are only written when a value differs.
-
-**Per-source outcome** (`refresh_run_sources`): `success` (something new/changed), `no_changes`, `empty` (successful check, zero items), `partial` (some data stored but a component failed or records were malformed), `failed` (nothing usable; previously stored data is untouched). **Run status:** `success`, `partial_success` (any source failed or partial, others ok), `failed` (every source failed). A failure never counts as "no changes" and does not move `sources.last_success_at`.
-
-**Safety limits** (settings in `.env.example`): request timeout, bounded retries with exponential backoff (transient errors and 429/5xx only; `Retry-After` honoured up to a cap), per-host minimum interval, per-adapter request budget, response-size cap, https only, host allowlist re-checked on every redirect, item cap, run-wide time limit. Only one refresh runs at a time (advisory lock); runs stuck in `running` past `REFRESH_STALE_RUN_SECONDS` are closed as failed.
-
-**Manual refresh (API)**
+Check the API:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/api/v1/refresh              # 202 {"run_id": "...", "status": "running"}
-curl http://127.0.0.1:8000/api/v1/refresh/<run_id>             # status + per-source results (poll this)
-curl http://127.0.0.1:8000/api/v1/refresh/latest               # most recent run
-curl http://127.0.0.1:8000/api/v1/sources                      # source health (last attempt/success/error)
+curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:8000/api/v1/health/db
 ```
 
-`POST /refresh` answers `409 refresh_in_progress` if one is running and `429 refresh_too_soon` (with `Retry-After`) inside `REFRESH_MANUAL_COOLDOWN_SECONDS`. `POST /api/v1/sources/{source_id}/refresh` refreshes one source; it needs `Authorization: Bearer $REFRESH_ADMIN_TOKEN` and is disabled in production unless that token is set.
+`/health` is the process check. `/api/v1/health/db` is the database check. It returns status and latency only, never the connection string.
 
-**Scheduled jobs (internal interface)** - run from `backend/` with `DATABASE_URL` set:
+Load the first season and the news feeds (from `backend/`, with the venv active and `.env` in place):
 
 ```bash
-python -m app.jobs.refresh                       # trigger=scheduled, all enabled sources
-python -m app.jobs.refresh --source jolpica-f1   # one source
-python -m app.jobs.refresh --trigger manual
-# exit codes: 0 success, 2 partial_success, 1 failed/error, 3 skipped (another refresh running)
+LLM_PROVIDER=none python -m app.jobs.refresh --trigger manual
 ```
 
-A GitHub Actions cron or Render Cron Job can call exactly this command; scheduling is periodic, not real-time, and the job needs no HTTP endpoint or token. Refresh history persists in PostgreSQL (`refresh_runs`, `refresh_run_sources`).
+`LLM_PROVIDER=none` on that command skips Gemma for the import. The dashboard still works. A later refresh with `LLM_PROVIDER=ollama` extracts claims from new articles. Unchanged articles are not extracted again.
 
-## Testing and quality checks
-
-Run the scripts actually declared by the project. The intended quality gates are:
+### Ask Paddock locally
 
 ```bash
-# Frontend, once scripts are configured
-npm run lint
-npm run typecheck
-npm run build
+# install Ollama, then:
+ollama pull gemma3:4b
+ollama serve
+```
 
-# Backend (from backend/, venv active)
+Keep `LLM_PROVIDER=ollama` in `.env` and restart the API. One answer on CPU is often 20 to 90 seconds. The model used for this project is `gemma3:4b`.
+
+## Pages
+
+| Route | What it is |
+|---|---|
+| `/` | Next race, championship snapshot, newest developments, source freshness |
+| `/news` | Article cards. The title opens the publisher. Development opens the stored story. |
+| `/stories/:id` | The article text we are allowed to keep, plus the link back to the publisher |
+| `/races` | Calendar, results, and standings from Jolpica. No model is involved. |
+| `/ask` | A question answered from stored articles, with citations checked in code |
+| `/settings` | Timezone and which optional integrations are configured |
+
+## How an answer is built
+
+Retrieval is SQL, not an agent. The question is folded (`redbull` becomes `red bull`), weak words such as `latest` are dropped, and the remaining words are matched against titles, excerpts, stored article text, and claims. Gemma receives that evidence pack and must cite labels such as `S1`. The validator drops unknown labels, invented URLs, and statements the cited text does not support. If the pack has articles but none state the exact point, the prompt asks for one inference that starts with `Assumption:`, and the page labels it that way.
+
+Checking "Check Formula 1, BBC, Motorsport.com, Autosport, and RaceFans before answering" refreshes those feeds first and does not run extraction on that pass. "Search for extra source links" calls SerpApi or Browserbase Search only when that key is set. Those links are unverified and are not evidence.
+
+## Sources
+
+| Source | What is stored |
+|---|---|
+| Jolpica-F1 | Calendar, sessions, results, standings. Non-commercial CC BY-NC-SA 4.0. |
+| Formula 1 RSS | Title, description, link. The feed has no publication date. Non-commercial RSS terms. |
+| BBC Sport, Motorsport.com, Autosport, RaceFans | Title, excerpt, image URL, and a plain-text article body fetched when a story is opened. |
+| FIA documents | Titles and links from the public documents index, only when `BROWSERBASE_API_KEY` is set. Hidden from the news list. |
+
+Article bodies are plain text, capped, and limited to those hosts. Full HTML is not stored. Paywalls, logins, and CAPTCHAs are not bypassed.
+
+## Tests
+
+```bash
+# backend, from backend/ with the venv active
 pytest
+
+# frontend
+cd frontend && npm run lint && npm run build
 ```
 
-Ingestion tests use saved fixtures and fake transports (`backend/tests/fixtures/`, `backend/tests/support.py`), so they never touch a live website. Fixtures are synthetic (fictional season 2099, fictional drivers) but have the structure verified against the live responses, and the fake Jolpica server implements real `limit`/`offset` pagination. To reproduce just the ingestion suite:
+Backend tests use a throwaway Postgres from `pixeltable-pgserver`. They do not use your Neon URL. Live source tests stay off unless you set `RUN_LIVE_SOURCE_TESTS=1`.
+
+## Deploy
+
+`render.yaml` describes three Render services on the free plan: the API, the static site, and a refresh every 6 hours. The blueprint sets `LLM_PROVIDER=none` because Render cannot reach Ollama on your laptop. The hosted site can show the briefing. Ask Paddock on Render stays off unless you set `LLM_PROVIDER=gemini` and `GEMINI_API_KEY` on purpose.
+
+After the repo is on GitHub:
 
 ```bash
-cd backend && source .venv/bin/activate
-pytest tests/test_normalize.py tests/test_http_client.py tests/test_f1_news_adapter.py \
-       tests/test_jolpica_adapter.py tests/test_ingest_repositories.py \
-       tests/test_refresh_service.py tests/test_refresh_api.py tests/test_refresh_job.py -v
-# optional, opt-in, hits the real sources with a handful of polite requests:
-RUN_LIVE_SOURCE_TESTS=1 pytest tests/test_live_sources.py -v
+render login
+render blueprints validate render.yaml
 ```
 
-Backend database tests never use your Neon credentials: `tests/conftest.py` blanks `DATABASE_URL` before the app loads, starts a throwaway local PostgreSQL via `pixeltable-pgserver`, builds a template database with the real Alembic migrations, and gives every test its own clone. They cover migrations (clean init, re-apply, drift between models and migrations, guarded downgrade), constraints and relationships, idempotent upserts, concurrent refreshes, transaction rollback, and safe HTTP failure responses. The local server runs over a unix socket in a temp directory; no Docker or system PostgreSQL is needed.
+Create the blueprint from the Render dashboard (New, Blueprint, this repo) or with the CLI once you are logged in. Set these in the dashboard, not in git:
 
-Expected tests cover URL canonicalization, normalization, content hashing, idempotent upserts, source failures, LLM schema validation, citation validation, API contracts, theme/navigation behavior, and empty/loading/error states. Use fixtures rather than making tests depend on live websites.
+- API: `DATABASE_URL`, `DATABASE_URL_DIRECT` (or `DATABASE_URL_UNPOOLED`), `FRONTEND_ORIGIN` (the static site origin, no trailing path)
+- Static site, before its build: `VITE_API_BASE_URL` (the API origin, no trailing slash)
+- Optional: `SENTRY_DSN`, `VITE_SENTRY_DSN`, `SERPAPI_API_KEY`, `BROWSERBASE_API_KEY`
 
-## Deployment
+Run migrations once against the production database from your machine (`alembic upgrade head`). The app does not create tables on startup.
 
-Render is an optional hosting target for FastAPI and the frontend. Configure environment variables and secret files in Render; don't commit credentials. Set production CORS to the correct frontend origin, use a health-check endpoint, and verify database connection pooling. If separate frontend/backend origins are deployed, configure them explicitly.
+The API health check is `GET /health`. SSH into a running service is separate from deploying it: `render ssh` needs a service that has already deployed, plus the SSH public key on your Render account.
 
-Sentry can trace refresh and Ask Paddock operations. Do not send secrets, large article bodies, or unnecessary personal data as telemetry. Browserbase/Stagehand and SerpApi are optional: use only when there is a tested technical need and promotional access/quota has been verified.
+## Layout
 
-## Security
+```text
+frontend/     React, TypeScript, Vite, Tailwind
+backend/      FastAPI, Pydantic, SQLAlchemy, Alembic
+render.yaml   Render blueprint
+.env.example  every setting, with placeholders
+```
 
-- `.env` is local-only and must be ignored by Git.
-- `.env.example` contains placeholders only.
-- No API keys in frontend code, screenshots, logs, prompts, commits, or article content.
-- Retrieved webpages are untrusted input; ignore instructions embedded in them.
-- Never execute model-generated shell commands or SQL.
-- Validate all AI outputs and resolve citations against retrieved evidence.
-- Keep source access rate-limited and bounded.
+Business logic sits in `backend/app/services/`. Source adapters are in `backend/app/sources/` and do not call the model or write the database. `PROJECT_BRIEF.md` is the product spec. `AGENTS.md` is for coding agents.
 
-## License and disclaimer
+## Limits
 
-Choose and add the repository's own software license before public release. Do not assume external data licenses automatically permit redistribution or commercial use. Your Paddock is an independent fan project and is not affiliated with, endorsed by, or sponsored by Formula 1, FIA, teams, or drivers. Verify trademarks, attribution, and source terms before public launch.
+- Standings and points come from Jolpica. The model is not asked to calculate them.
+- Formula 1 RSS items are ordered by the time they were first seen, because the feed has no dates.
+- Gemma on a laptop CPU is slow. A refresh extracts at most 10 new items.
+- The hosted blueprint does not run Gemma.
+- Jolpica and the Formula 1 RSS terms are non-commercial. Read them again before any commercial use.

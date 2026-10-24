@@ -28,6 +28,8 @@ EXPECTED_TABLES = {
     "investigations",
     "investigation_evidence",
     "refresh_run_sources",
+    "item_extractions",
+    "item_entities",
 }
 
 
@@ -75,7 +77,7 @@ def test_reapplying_migrations_is_a_noop(empty_database_url):
 
     with engine.connect() as conn:
         after = conn.execute(text("SELECT version_num FROM alembic_version")).all()
-    assert before == after == [("0002",)]
+    assert before == after == [("0004",)]
     assert _schema_signature(engine) == schema_before
     engine.dispose()
 

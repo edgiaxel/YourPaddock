@@ -13,13 +13,14 @@ are not counted. Counted records: races, sessions, results and both standings ta
 
 from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, literal_column, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.db.enums import RaceStatus
 from app.db.models import (
@@ -285,3 +286,198 @@ async def _race_ids(session: AsyncSession, season_ids: dict[int, UUID]) -> dict[
         .where(Race.season_id.in_(list(season_ids.values())))
     )
     return {(year, round_number): race_id for year, round_number, race_id in rows.all()}
+
+
+# --- queries ---------------------------------------------------------------------------
+
+
+async def get_available_seasons(session: AsyncSession) -> list[int]:
+    """Return all available season years in descending order."""
+    stmt = select(Season.year).order_by(Season.year.desc())
+    return list((await session.scalars(stmt)).all())
+
+
+async def get_races(session: AsyncSession, season_year: int) -> list[Race]:
+    """Return all races for a season in chronological / round order, with circuit and sessions."""
+    stmt = (
+        select(Race)
+        .join(Season, Season.id == Race.season_id)
+        .where(Season.year == season_year)
+        .options(
+            selectinload(Race.season),
+            selectinload(Race.circuit),
+            selectinload(Race.sessions),
+            selectinload(Race.results),
+        )
+        .order_by(Race.round_number.asc())
+    )
+    return list((await session.scalars(stmt)).all())
+
+
+async def get_race_by_id(session: AsyncSession, race_id: UUID) -> Race | None:
+    """Return a single race by ID with its season, circuit, sessions, and results."""
+    stmt = (
+        select(Race)
+        .where(Race.id == race_id)
+        .options(
+            selectinload(Race.season),
+            selectinload(Race.circuit),
+            selectinload(Race.sessions),
+            selectinload(Race.results).selectinload(RaceResult.driver),
+            selectinload(Race.results).selectinload(RaceResult.constructor),
+        )
+    )
+    return await session.scalar(stmt)
+
+
+async def get_race_results(session: AsyncSession, race_id: UUID) -> list[RaceResult]:
+    """Return classification results for a race, ordered by position nulls last."""
+    stmt = (
+        select(RaceResult)
+        .where(RaceResult.race_id == race_id)
+        .options(
+            selectinload(RaceResult.driver),
+            selectinload(RaceResult.constructor),
+        )
+        .order_by(RaceResult.position.asc().nulls_last(), RaceResult.points.desc())
+    )
+    return list((await session.scalars(stmt)).all())
+
+
+async def get_latest_driver_standings(
+    session: AsyncSession,
+    season_year: int,
+    round_number: int | None = None,
+) -> tuple[int | None, str | None, list[tuple[DriverStanding, Constructor | None]]]:
+    """Return latest (or round-specific) driver standings for a season with constructor context.
+
+    Returns (round_number, race_name, items_with_constructor).
+    """
+    round_stmt = (
+        select(Race.id, Race.round_number, Race.name)
+        .join(Season, Season.id == Race.season_id)
+        .join(DriverStanding, DriverStanding.race_id == Race.id)
+        .where(Season.year == season_year)
+    )
+    if round_number is not None:
+        round_stmt = round_stmt.where(Race.round_number == round_number)
+    else:
+        round_stmt = round_stmt.order_by(Race.round_number.desc())
+    round_stmt = round_stmt.limit(1)
+
+    race_row = (await session.execute(round_stmt)).first()
+    if race_row is None:
+        return None, None, []
+
+    race_id, found_round, race_name = race_row
+
+    standings_stmt = (
+        select(DriverStanding)
+        .where(DriverStanding.race_id == race_id)
+        .options(selectinload(DriverStanding.driver), selectinload(DriverStanding.race).selectinload(Race.season))
+        .order_by(DriverStanding.position.asc())
+    )
+    standings = list((await session.scalars(standings_stmt)).all())
+
+    driver_ids = [s.driver_id for s in standings]
+    constructors_by_driver: dict[UUID, Constructor] = {}
+    if driver_ids:
+        res_stmt = (
+            select(RaceResult.driver_id, Constructor)
+            .join(Constructor, Constructor.id == RaceResult.constructor_id)
+            .join(Race, Race.id == RaceResult.race_id)
+            .join(Season, Season.id == Race.season_id)
+            .where(Season.year == season_year, RaceResult.driver_id.in_(driver_ids))
+            .order_by(Race.round_number.desc())
+        )
+        for d_id, c in (await session.execute(res_stmt)).all():
+            if d_id not in constructors_by_driver:
+                constructors_by_driver[d_id] = c
+
+    items = [(s, constructors_by_driver.get(s.driver_id)) for s in standings]
+    return found_round, race_name, items
+
+
+async def get_latest_constructor_standings(
+    session: AsyncSession,
+    season_year: int,
+    round_number: int | None = None,
+) -> tuple[int | None, str | None, list[ConstructorStanding]]:
+    """Return latest (or round-specific) constructor standings for a season."""
+    round_stmt = (
+        select(Race.id, Race.round_number, Race.name)
+        .join(Season, Season.id == Race.season_id)
+        .join(ConstructorStanding, ConstructorStanding.race_id == Race.id)
+        .where(Season.year == season_year)
+    )
+    if round_number is not None:
+        round_stmt = round_stmt.where(Race.round_number == round_number)
+    else:
+        round_stmt = round_stmt.order_by(Race.round_number.desc())
+    round_stmt = round_stmt.limit(1)
+
+    race_row = (await session.execute(round_stmt)).first()
+    if race_row is None:
+        return None, None, []
+
+    race_id, found_round, race_name = race_row
+
+    standings_stmt = (
+        select(ConstructorStanding)
+        .where(ConstructorStanding.race_id == race_id)
+        .options(selectinload(ConstructorStanding.constructor), selectinload(ConstructorStanding.race).selectinload(Race.season))
+        .order_by(ConstructorStanding.position.asc())
+    )
+    standings = list((await session.scalars(standings_stmt)).all())
+    return found_round, race_name, standings
+
+
+async def get_next_race(session: AsyncSession, season_year: int, ref_date: date | None = None) -> Race | None:
+    """Find the next upcoming race (or today's race) for the season.
+
+    If all races are past, returns the last race of the season.
+    """
+    if ref_date is None:
+        ref_date = datetime.now(UTC).date()
+
+    stmt = (
+        select(Race)
+        .join(Season, Season.id == Race.season_id)
+        .where(Season.year == season_year, Race.race_date >= ref_date)
+        .options(
+            selectinload(Race.season),
+            selectinload(Race.circuit),
+            selectinload(Race.sessions),
+            selectinload(Race.results),
+        )
+        .order_by(Race.round_number.asc())
+        .limit(1)
+    )
+    race = await session.scalar(stmt)
+    if race is not None:
+        return race
+
+    fallback_stmt = (
+        select(Race)
+        .join(Season, Season.id == Race.season_id)
+        .where(Season.year == season_year)
+        .options(
+            selectinload(Race.season),
+            selectinload(Race.circuit),
+            selectinload(Race.sessions),
+            selectinload(Race.results),
+        )
+        .order_by(Race.round_number.desc())
+        .limit(1)
+    )
+    return await session.scalar(fallback_stmt)
+
+
+async def get_latest_f1_update(session: AsyncSession, season_year: int) -> datetime | None:
+    """Get the most recent fetched_at timestamp for a season's data."""
+    stmt = (
+        select(func.max(Race.fetched_at))
+        .join(Season, Season.id == Race.season_id)
+        .where(Season.year == season_year)
+    )
+    return await session.scalar(stmt)

@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.db.enums import ErrorKind, RefreshStatus, RefreshTrigger, SourceRunStatus
+from app.db.enums import ErrorKind, RefreshPhase, RefreshStatus, RefreshTrigger, SourceRunStatus
 from app.schemas.common import ReadModel, UTCDatetime
 
 
@@ -14,6 +14,18 @@ class RefreshError(BaseModel):
 
     source_slug: str | None = None
     message: str = Field(min_length=1, max_length=500)
+
+
+class RunAnalysisProgress(BaseModel):
+    """Item processing after ingestion: rule-based processing and bounded model extraction."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items_processed: int = Field(default=0, ge=0)
+    items_extracted: int = Field(default=0, ge=0)
+    extraction_failures: int = Field(default=0, ge=0)
+    extraction_pending: int = Field(default=0, ge=0)
+    analysis_error: str | None = Field(default=None, max_length=300)
 
 
 class RefreshRunFinish(BaseModel):
@@ -28,6 +40,7 @@ class RefreshRunFinish(BaseModel):
     errors: list[RefreshError] = Field(default_factory=list)
     summary: str | None = None
     finished_at: UTCDatetime | None = None
+    analysis: RunAnalysisProgress | None = None
 
     @model_validator(mode="after")
     def _failures_must_be_visible(self) -> "RefreshRunFinish":
@@ -75,6 +88,12 @@ class RefreshRunRead(ReadModel):
     items_skipped: int
     errors: list[RefreshError]
     summary: str | None
+    phase: RefreshPhase | None = None
+    items_processed: int = 0
+    items_extracted: int = 0
+    extraction_failures: int = 0
+    extraction_pending: int = 0
+    analysis_error: str | None = None
     sources: list[RefreshRunSourceRead] = Field(default_factory=list)
 
     @classmethod

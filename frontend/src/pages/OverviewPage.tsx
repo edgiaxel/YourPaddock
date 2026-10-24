@@ -1,161 +1,258 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Calendar, Zap, Newspaper, MessageSquare, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { ChevronRight, MapPin, MessageSquare, Trophy, Users } from 'lucide-react'
 import { PageLayout, SectionDivider } from '../components/PageLayout'
-import { Badge, Skeleton } from '../components/ui'
-import { api, ApiError } from '../lib/api'
-
-type ApiStatus = 'checking' | 'ok' | 'error'
+import { RefreshControl } from '../components/RefreshControl'
+import { FreshnessNotice, NewsItemCard, StoryCardView } from '../components/news'
+import { Skeleton } from '../components/ui'
+import { ApiError, api, type OverviewResponse } from '../lib/api'
+import { useTimezone } from '../lib/timezone'
 
 export default function OverviewPage() {
-  const [apiStatus, setApiStatus] = useState<ApiStatus>('checking')
+  const { formatDateTime, getRelativeTime } = useTimezone()
+  const [overview, setOverview] = useState<OverviewResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(() => {
+    api
+      .getOverview()
+      .then(setOverview)
+      .catch((caught: unknown) => {
+        setError(caught instanceof ApiError ? caught.message : 'Could not load overview.')
+      })
+      .finally(() => setLoading(false))
+  }, [])
 
   useEffect(() => {
-    api.health()
-      .then(() => setApiStatus('ok'))
-      .catch((e: unknown) => {
-        if (e instanceof ApiError) console.warn('Health check failed:', e.message)
-        setApiStatus('error')
-      })
-  }, [])
+    load()
+  }, [load])
+
+  const nextRace = overview?.next_race
+  const nextRel = nextRace?.sessions[0]?.starts_at ? getRelativeTime(nextRace.sessions[0].starts_at) : null
+  const changes = overview?.changes
 
   return (
     <PageLayout>
-      {/* Hero */}
-      <section className="mb-10">
-        <div className="flex items-center gap-2 mb-2">
-          <Badge variant="official">2026 Season</Badge>
-          {/* [FIXTURE] Remove once real data is connected */}
-          <Badge variant="technical">Fixture data</Badge>
+      <section className="mb-8 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-xs mb-2" style={{ color: 'var(--color-text-secondary)' }}>
+            {overview ? `${overview.season} season` : 'Season'}
+          </p>
+          <h1
+            className="text-3xl sm:text-4xl font-extrabold leading-tight tracking-tight mb-2"
+            style={{ color: 'var(--color-text-primary)' }}
+          >
+            Your Paddock
+          </h1>
+          <p className="text-base" style={{ color: 'var(--color-text-secondary)' }}>
+            Every development. One briefing. Understand the story behind the timing screen.
+          </p>
         </div>
-        <h1
-          className="text-3xl sm:text-4xl font-extrabold leading-tight tracking-tight mb-2"
-          style={{ color: 'var(--color-text-primary)' }}
-        >
-          Your Paddock
-        </h1>
-        <p className="text-base" style={{ color: 'var(--color-text-secondary)' }}>
-          Every development. One briefing. Understand the story behind the timing screen.
-        </p>
+        <RefreshControl onSettled={load} />
       </section>
 
-      {/* Backend status */}
-      <div
-        className="flex items-center gap-2 mb-8 px-3 py-2 rounded-lg text-sm"
-        style={{
-          background: 'var(--color-surface)',
-          border: '1px solid var(--color-border)',
-        }}
-      >
-        {apiStatus === 'checking' && (
-          <>
-            <Skeleton className="w-4 h-4 rounded-full" />
-            <span style={{ color: 'var(--color-text-secondary)' }}>Connecting to backend…</span>
-          </>
-        )}
-        {apiStatus === 'ok' && (
-          <>
-            <CheckCircle2 size={15} style={{ color: 'var(--color-success)' }} aria-hidden />
-            <span style={{ color: 'var(--color-success)' }}>Backend connected</span>
-          </>
-        )}
-        {apiStatus === 'error' && (
-          <>
-            <AlertCircle size={15} style={{ color: 'var(--color-error)' }} aria-hidden />
-            <span style={{ color: 'var(--color-error)' }}>
-              Backend unreachable — start the FastAPI server on :8000
-            </span>
-          </>
-        )}
-      </div>
+      {overview && <FreshnessNotice sources={overview.news_sources} />}
+      {error && (
+        <p className="text-xs mb-6" style={{ color: 'var(--color-error)' }} role="alert">
+          {error}
+        </p>
+      )}
 
-      <SectionDivider label="Quick access" />
-
-      {/* Quick access cards */}
-      <nav
-        aria-label="Quick access"
-        className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-10"
-      >
-        {[
-          {
-            to: '/news',
-            icon: Newspaper,
-            title: 'News & Timeline',
-            description: "Browse collected stories, filter by category, and see what's new.",
-          },
-          {
-            to: '/races',
-            icon: Calendar,
-            title: 'Race Centre',
-            description: '2026 calendar, results, driver standings, and constructors.',
-          },
-          {
-            to: '/ask',
-            icon: MessageSquare,
-            title: 'Ask Paddock',
-            description: 'Investigate a question grounded in retrieved source evidence.',
-          },
-          {
-            to: '/settings',
-            icon: Zap,
-            title: 'Settings & Sources',
-            description: 'Configure theme, timezone, source status, and refresh options.',
-          },
-        ].map(({ to, icon: Icon, title, description }) => (
-          <Link
-            key={to}
-            to={to}
-            className="card flex items-start gap-4 p-5 no-underline transition-all duration-150"
-            style={{ color: 'inherit' }}
-            onMouseEnter={e => {
-              ;(e.currentTarget as HTMLAnchorElement).style.borderColor =
-                'var(--color-accent)'
-              ;(e.currentTarget as HTMLAnchorElement).style.background =
-                'var(--color-surface-raised)'
-            }}
-            onMouseLeave={e => {
-              ;(e.currentTarget as HTMLAnchorElement).style.borderColor =
-                'var(--color-border)'
-              ;(e.currentTarget as HTMLAnchorElement).style.background =
-                'var(--color-surface)'
-            }}
+      {loading && !overview ? (
+        <Skeleton className="h-36 w-full rounded-xl mb-10" />
+      ) : nextRace ? (
+        <section className="mb-10">
+          <div
+            className="card p-6 sm:p-7"
+            style={{ borderLeft: '4px solid var(--color-accent)' }}
           >
-            <div
-              className="flex items-center justify-center w-10 h-10 rounded-lg shrink-0"
-              style={{ background: 'rgba(225, 6, 0, 0.10)' }}
-            >
-              <Icon size={18} style={{ color: 'var(--color-accent)' }} aria-hidden />
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <span className="text-[11px] font-semibold" style={{ color: 'var(--color-accent)' }}>
+                Next Grand Prix · Round {nextRace.round_number}
+              </span>
+              {nextRel && (
+                <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                  {nextRel.text}
+                </span>
+              )}
             </div>
-            <div>
-              <p className="font-semibold text-sm" style={{ color: 'var(--color-text-primary)' }}>
-                {title}
-              </p>
-              <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
-                {description}
-              </p>
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-2xl font-extrabold tracking-tight mb-1" style={{ color: 'var(--color-text-primary)' }}>
+                  {nextRace.name}
+                </h2>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                  {nextRace.circuit && (
+                    <span className="flex items-center gap-1">
+                      <MapPin size={13} aria-hidden />
+                      {nextRace.circuit.name}
+                      {nextRace.circuit.locality ? ` · ${nextRace.circuit.locality}` : ''}
+                    </span>
+                  )}
+                  <span>{nextRace.race_date}</span>
+                  {nextRace.sessions[0] && (
+                    <span>Next session {formatDateTime(nextRace.sessions[0].starts_at)}</span>
+                  )}
+                </div>
+              </div>
+              <Link
+                to={`/races/${nextRace.id}`}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold text-white no-underline self-start"
+                style={{ background: 'var(--color-accent)' }}
+              >
+                Race Centre <ChevronRight size={14} aria-hidden />
+              </Link>
             </div>
-          </Link>
+          </div>
+        </section>
+      ) : (
+        <p className="text-sm mb-10" style={{ color: 'var(--color-text-secondary)' }}>
+          No upcoming race in the loaded calendar.
+        </p>
+      )}
+
+      {overview && (overview.top_drivers.length > 0 || overview.top_constructors.length > 0) && (
+        <section className="mb-10">
+          <SectionDivider label="Championship" />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="card p-5">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-bold text-sm flex items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
+                  <Trophy size={16} style={{ color: 'var(--color-accent)' }} aria-hidden />
+                  Drivers
+                </h3>
+                <Link to="/races" className="text-xs no-underline" style={{ color: 'var(--color-accent)' }}>
+                  Full table
+                </Link>
+              </div>
+              <ol className="space-y-2">
+                {overview.top_drivers.slice(0, 5).map(row => (
+                  <li key={row.id} className="flex items-center justify-between text-xs">
+                    <span>
+                      <span className="font-mono mr-2" style={{ color: 'var(--color-text-secondary)' }}>
+                        {row.position}
+                      </span>
+                      {row.driver.full_name}
+                    </span>
+                    <span className="font-mono">{Number(row.points)} pts</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+            <div className="card p-5">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-bold text-sm flex items-center gap-2" style={{ color: 'var(--color-text-primary)' }}>
+                  <Users size={16} style={{ color: 'var(--color-accent)' }} aria-hidden />
+                  Constructors
+                </h3>
+                <Link to="/races" className="text-xs no-underline" style={{ color: 'var(--color-accent)' }}>
+                  Full table
+                </Link>
+              </div>
+              <ol className="space-y-2">
+                {overview.top_constructors.slice(0, 5).map(row => (
+                  <li key={row.id} className="flex items-center justify-between text-xs">
+                    <span>
+                      <span className="font-mono mr-2" style={{ color: 'var(--color-text-secondary)' }}>
+                        {row.position}
+                      </span>
+                      {row.constructor.name}
+                    </span>
+                    <span className="font-mono">{Number(row.points)} pts</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="mb-10">
+        <SectionDivider label="Developments" />
+        {overview && overview.timeline.length > 0 ? (
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {overview.timeline.map(story => (
+              <li key={story.id}>
+                <StoryCardView story={story} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+            No grouped developments yet. Refresh to collect news.
+          </p>
+        )}
+        <Link to="/news" className="inline-block mt-3 text-xs no-underline" style={{ color: 'var(--color-accent)' }}>
+          All developments
+        </Link>
+      </section>
+
+      <section className="mb-10">
+        <SectionDivider label="Important items" />
+        {overview && overview.top_news.length > 0 ? (
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {overview.top_news.map(item => (
+              <li key={item.id}>
+                <NewsItemCard item={item} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+            No higher-importance items yet.
+          </p>
+        )}
+      </section>
+
+      <section className="mb-10">
+        <SectionDivider label="Since last successful refresh" />
+        {changes && changes.items.length > 0 ? (
+          <ul className="space-y-2 text-sm">
+            {changes.items.map(change => (
+              <li key={`${change.kind}-${change.item.id}`}>
+                <span className="text-[11px] mr-2" style={{ color: 'var(--color-text-secondary)' }}>
+                  {change.kind}
+                </span>
+                <Link
+                  to={change.item.story ? `/stories/${change.item.story.id}` : '/news'}
+                  className="no-underline"
+                  style={{ color: 'var(--color-text-primary)' }}
+                >
+                  {change.item.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+            Nothing new since the previous successful refresh.
+          </p>
+        )}
+        {changes?.structured.map(row => (
+          <p key={row.source_name} className="text-xs mt-2" style={{ color: 'var(--color-text-secondary)' }}>
+            {row.source_name}: {row.items_new} new · {row.items_updated} updated
+          </p>
         ))}
-      </nav>
+      </section>
 
-      <SectionDivider label="Paddock timeline" />
-
-      {/* Placeholder timeline */}
-      <div
-        className="rounded-xl p-6 text-center"
-        style={{
-          background: 'var(--color-surface)',
-          border: '1px solid var(--color-border)',
-        }}
-      >
-        <Newspaper size={28} style={{ color: 'var(--color-text-secondary)', margin: '0 auto 0.75rem' }} aria-hidden />
-        <p className="font-semibold text-sm" style={{ color: 'var(--color-text-primary)' }}>
-          No stories yet
-        </p>
-        <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
-          Stories will appear here after the first refresh. Source ingestion is implemented in Stage 4.
-        </p>
-      </div>
+      <section className="mb-6">
+        <Link
+          to="/ask"
+          className="card flex items-center gap-4 p-5 no-underline"
+          style={{ color: 'inherit' }}
+        >
+          <MessageSquare size={20} style={{ color: 'var(--color-accent)' }} aria-hidden />
+          <div>
+            <p className="font-semibold text-sm" style={{ color: 'var(--color-text-primary)' }}>
+              Ask Paddock
+            </p>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
+              Investigate a question from retrieved source evidence. Citations stay attached to the original articles.
+            </p>
+          </div>
+        </Link>
+      </section>
     </PageLayout>
   )
 }

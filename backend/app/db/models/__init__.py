@@ -1,5 +1,6 @@
 """Importing this package registers every model on ``Base.metadata`` (needed by Alembic)."""
 
+from app.db.models.analysis import ItemEntity, ItemExtraction
 from app.db.models.f1 import (
     Circuit,
     Constructor,
@@ -24,6 +25,8 @@ __all__ = [
     "DriverStanding",
     "Investigation",
     "InvestigationEvidence",
+    "ItemEntity",
+    "ItemExtraction",
     "Race",
     "RaceResult",
     "RaceSession",

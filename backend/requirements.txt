@@ -4,10 +4,12 @@ pydantic>=2.10.0,<3.0.0
 pydantic-settings>=2.7.0,<3.0.0
 python-dotenv>=1.0.0,<2.0.0
 httpx>=0.28.0,<1.0.0
-httpx2
+sentry-sdk>=2.20.0,<3.0.0
 
 # Source ingestion: hardened XML parsing for untrusted RSS (no entity-expansion/XXE).
 defusedxml>=0.7.1,<1.0.0
+# Main-article extraction. Drops navigation, ads, and comments from a fetched page.
+trafilatura>=2.0,<3
 
 # Database: SQLAlchemy 2.x (sync for Alembic, async for the app) on one driver, psycopg 3.
 sqlalchemy[asyncio]>=2.0.40,<3.0.0

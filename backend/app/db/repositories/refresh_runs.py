@@ -5,9 +5,9 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.db.enums import ErrorKind, RefreshStatus, RefreshTrigger, SourceRunStatus
+from app.db.enums import ErrorKind, RefreshPhase, RefreshStatus, RefreshTrigger, SourceRunStatus
 from app.db.models import RefreshRun, RefreshRunSource
-from app.schemas.refresh import RefreshRunFinish
+from app.schemas.refresh import RefreshRunFinish, RunAnalysisProgress
 
 # Arbitrary constant namespacing our advisory lock. Transaction-scoped locks are safe behind
 # Neon's PgBouncer (transaction pooling); session-scoped ones would not be.
@@ -30,6 +30,7 @@ async def start_run(
         trigger_type=trigger.value,
         status=RefreshStatus.RUNNING.value,
         started_at=started_at or datetime.now(UTC),
+        phase=RefreshPhase.FETCHING.value,
     )
     session.add(run)
     await session.flush()
@@ -58,8 +59,32 @@ async def finish_run(session: AsyncSession, run_id: UUID, result: RefreshRunFini
     run.items_skipped = result.items_skipped
     run.errors = [error.model_dump(mode="json") for error in result.errors]
     run.summary = result.summary
+    run.phase = RefreshPhase.DONE.value
+    if result.analysis is not None:
+        _apply_analysis(run, result.analysis)
     await session.flush()
     return run
+
+
+def _apply_analysis(run: RefreshRun, analysis: RunAnalysisProgress) -> None:
+    run.items_processed = analysis.items_processed
+    run.items_extracted = analysis.items_extracted
+    run.extraction_failures = analysis.extraction_failures
+    run.extraction_pending = analysis.extraction_pending
+    run.analysis_error = analysis.analysis_error
+
+
+async def update_progress(
+    session: AsyncSession, run_id: UUID, *, phase: RefreshPhase, analysis: RunAnalysisProgress | None = None
+) -> None:
+    """Record progress of a running run so pollers can show it. No-op once the run is closed."""
+    run = await session.get(RefreshRun, run_id, with_for_update=True, populate_existing=True)
+    if run is None or run.finished_at is not None:
+        return
+    run.phase = phase.value
+    if analysis is not None:
+        _apply_analysis(run, analysis)
+    await session.flush()
 
 
 async def get_run(session: AsyncSession, run_id: UUID) -> RefreshRun | None:
@@ -99,6 +124,7 @@ async def fail_stale_runs(session: AsyncSession, *, older_than: datetime, now: d
         .values(
             status=RefreshStatus.FAILED.value,
             finished_at=now,
+            phase=RefreshPhase.DONE.value,
             errors=[{"source_slug": None, "message": "Run did not finish (process interrupted or timed out)."}],
             summary="Closed as failed: the run never reported completion.",
         )

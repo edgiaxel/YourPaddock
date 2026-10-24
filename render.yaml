@@ -1,0 +1,75 @@
+# Render Blueprint. Apply from the dashboard; this file does not deploy by itself.
+# Put secrets in the Render dashboard (sync: false). Do not commit real values.
+# Rollback: in the service's Events tab, roll back to the previous successful deploy.
+# A failed health check does not replace the live instance.
+
+services:
+  - type: web
+    name: your-paddock-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_DIRECT
+        sync: false
+      - key: LLM_PROVIDER
+        value: none
+      - key: SENTRY_DSN
+        sync: false
+      - key: SENTRY_ENVIRONMENT
+        value: production
+      - key: SENTRY_RELEASE
+        value: your-paddock@0.1.0
+      - key: SERPAPI_API_KEY
+        sync: false
+      - key: BROWSERBASE_API_KEY
+        sync: false
+      - key: BROWSERBASE_PROJECT_ID
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+
+  - type: web
+    name: your-paddock-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false
+      - key: VITE_SENTRY_DSN
+        sync: false
+      - key: VITE_SENTRY_RELEASE
+        value: your-paddock@0.1.0
+
+  - type: cron
+    name: your-paddock-refresh
+    runtime: python
+    plan: free
+    rootDir: backend
+    schedule: "0 */6 * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m app.jobs.refresh --trigger scheduled
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: LLM_PROVIDER
+        value: none
+      - key: SENTRY_DSN
+        sync: false

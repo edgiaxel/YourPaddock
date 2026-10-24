@@ -26,8 +26,12 @@ data/local/
 *.sqlite
 *.db
 
+# Local demo captures and the DEV draft. Not part of the app.
+dev-post/
+
 # OS/editor
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
+.neon

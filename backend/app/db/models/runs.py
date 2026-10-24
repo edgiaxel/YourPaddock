@@ -40,6 +40,15 @@ class RefreshRun(UUIDPrimaryKeyMixin, Base):
     # Per-source failures: [{"source_slug": ..., "error": ...}]. Messages must be safe to expose.
     errors: Mapped[list[dict[str, Any]]] = jsonb_column(empty="[]")
     summary: Mapped[str | None] = mapped_column(Text)
+    # Progress of the run, polled by the UI: fetching -> analysing -> done.
+    phase: Mapped[str | None] = mapped_column(Text)
+    # Item processing after ingestion (labels, entities, story grouping, model extraction).
+    items_processed: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    items_extracted: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    extraction_failures: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    extraction_pending: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    # Safe message when the model step could not run (e.g. provider unreachable).
+    analysis_error: Mapped[str | None] = mapped_column(Text)
 
     source_results: Mapped[list["RefreshRunSource"]] = relationship(
         back_populates="run", cascade="all, delete-orphan", passive_deletes=True,
@@ -55,6 +64,12 @@ class RefreshRun(UUIDPrimaryKeyMixin, Base):
             name="counts_non_negative",
         ),
         CheckConstraint("finished_at IS NULL OR finished_at >= started_at", name="finished_after_started"),
+        CheckConstraint("phase IS NULL OR phase IN ('fetching', 'analysing', 'done')", name="phase"),
+        CheckConstraint(
+            "items_processed >= 0 AND items_extracted >= 0 AND extraction_failures >= 0 "
+            "AND extraction_pending >= 0",
+            name="analysis_counts_non_negative",
+        ),
         CheckConstraint(
             "status IN ('queued', 'running') OR finished_at IS NOT NULL",
             name="terminal_status_has_finished_at",
@@ -131,7 +146,13 @@ class Investigation(UUIDPrimaryKeyMixin, Base):
     story_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("stories.id", ondelete="SET NULL")
     )
+    # Follow-up questions point at the investigation they continue.
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("investigations.id", ondelete="SET NULL")
+    )
     answer_markdown: Mapped[str | None] = mapped_column(Text)
+    # Validated structure only: facts, inferences, unresolved, latency. Never the raw prompt.
+    answer_payload: Mapped[dict[str, Any]] = jsonb_column(empty="{}")
     status: Mapped[str] = mapped_column(
         Text, nullable=False, server_default=InvestigationStatus.RUNNING.value
     )
@@ -152,6 +173,7 @@ class Investigation(UUIDPrimaryKeyMixin, Base):
         enum_check("status", InvestigationStatus),
         Index("ix_investigations_created_at", "created_at"),
         Index("ix_investigations_story_id", "story_id"),
+        Index("ix_investigations_parent_id", "parent_id"),
     )
 
 

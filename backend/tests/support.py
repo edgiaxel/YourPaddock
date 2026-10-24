@@ -10,15 +10,26 @@ from typing import Any
 
 import httpx
 
+from app.ai.base import LLMError, LLMResponse, ProviderStatus
 from app.core.config import Settings
+from app.services.item_processing import ItemProcessor
 from app.services.refresh_service import RefreshService
 from app.sources.http import PoliteHttpClient, RequestPolicy, RetryPolicy
+from app.sources.f1_news import SLUG as NEWS_SLUG
+from app.sources.jolpica import SLUG as JOLPICA_SLUG
 from app.sources.registry import default_specs
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
 JOLPICA_HOST = "api.jolpi.ca"
 F1_HOST = "www.formula1.com"
+EDITORIAL_HOSTS = frozenset({
+    "feeds.bbci.co.uk",
+    "www.motorsport.com",
+    "www.autosport.com",
+    "www.racefans.net",
+})
+EMPTY_RSS = b'<?xml version="1.0"?><rss version="2.0"><channel><title>empty</title></channel></rss>'
 
 
 def fixture_bytes(name: str) -> bytes:
@@ -138,8 +149,10 @@ class FakeWeb:
         self.feed_status: int | Exception = 200
         self.feed_body: bytes = fixture_bytes("f1_news_feed.xml")
         self.feed_requests = 0
+        self.editorial_status: int = 200
         self.handlers.append(self.jolpica)
         self.handlers.append(self._feed)
+        self.handlers.append(self._editorial)
 
     def _feed(self, request: httpx.Request) -> httpx.Response | None:
         if request.url.host != F1_HOST or not request.url.path.endswith(".rss"):
@@ -150,6 +163,13 @@ class FakeWeb:
         if self.feed_status != 200:
             return httpx.Response(self.feed_status, text="upstream failure")
         return httpx.Response(200, content=self.feed_body, headers={"content-type": "text/xml"})
+
+    def _editorial(self, request: httpx.Request) -> httpx.Response | None:
+        if request.url.host not in EDITORIAL_HOSTS:
+            return None
+        if self.editorial_status != 200:
+            return httpx.Response(self.editorial_status, text="upstream failure")
+        return httpx.Response(200, content=EMPTY_RSS, headers={"content-type": "text/xml"})
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -165,7 +185,7 @@ T0 = datetime(2099, 3, 1, 12, 0, tzinfo=UTC)
 
 def make_settings(**overrides) -> Settings:
     values = dict(_env_file=None, jolpica_season="2099", refresh_manual_cooldown_seconds=0,
-                  source_retry_backoff_seconds=0, database_url=None)
+                  source_retry_backoff_seconds=0, database_url=None, llm_provider="none")
     return Settings(**(values | overrides))
 
 
@@ -179,14 +199,42 @@ class StepClock:
         return next(self._times)
 
 
-def make_service(database, web: FakeWeb, *, settings: Settings | None = None, specs=None, clock=None) -> RefreshService:
+def make_service(database, web: FakeWeb, *, settings: Settings | None = None, specs=None, clock=None,
+                 llm=None, process_items: bool = True) -> RefreshService:
     settings = settings or make_settings()
+    clock = clock or StepClock()
     return RefreshService(
         database,
         settings,
-        specs if specs is not None else default_specs(settings),
+        specs if specs is not None else [
+            spec for spec in default_specs(settings) if spec.slug in {NEWS_SLUG, JOLPICA_SLUG}
+        ],
         http_factory=lambda: make_client(web, clock=FakeClock(), max_retries=settings.source_max_retries)[0],
-        clock=clock or StepClock(),
+        clock=clock,
+        processor=ItemProcessor(database, settings, llm, clock=clock) if process_items else None,
     )
+
+
+class FakeLLM:
+    """Scripted model: returns queued outputs (dicts are JSON-encoded) or raises queued errors."""
+
+    provider = "fake"
+    model = "fake-gemma"
+
+    def __init__(self, *outputs) -> None:
+        self.outputs = list(outputs)
+        self.calls: list[str] = []
+
+    async def generate_json(self, *, system: str, prompt: str, schema: dict) -> LLMResponse:
+        self.calls.append(prompt)
+        if not self.outputs:
+            raise LLMError("No scripted output left.")
+        out = self.outputs.pop(0)
+        if isinstance(out, Exception):
+            raise out
+        return LLMResponse(text=out if isinstance(out, str) else json.dumps(out), latency_ms=5)
+
+    async def status(self) -> ProviderStatus:
+        return ProviderStatus(self.provider, self.model, reachable=True, model_available=True)
 
 

@@ -12,6 +12,8 @@ import os
 os.environ["DATABASE_URL"] = ""
 os.environ["DATABASE_URL_DIRECT"] = ""
 os.environ["APP_ENV"] = "test"
+# Tests never talk to a real model server; model behaviour is tested with fakes.
+os.environ["LLM_PROVIDER"] = "none"
 
 import tempfile  # noqa: E402
 import uuid  # noqa: E402

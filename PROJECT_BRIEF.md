@@ -434,11 +434,12 @@ The tables above are implemented in `backend/alembic/versions/20261023_0001_init
 - **`stories`:** adds `summary_model_provider/_model_name/_prompt_version/summarized_at` so a model-generated summary is distinguishable from published data (all NULL = not model-generated). `category` currently allows the six extraction categories from section 11; filters such as Official/Rumour/Analysis are expected to derive from `sources.source_type` and `claims.claim_type`.
 - **Structured F1 tables:** `races`, `race_sessions`, `race_results`, `driver_standings`, `constructor_standings` carry `source_id` + `fetched_at` for visible provenance/freshness. Natural-key unique constraints: `seasons(year)`, `races(season_id, round_number)`, `races(season_id, external_id)`, `race_sessions(race_id, session_type)`, `race_results(race_id, driver_id)`, standings `(race_id, driver_id|constructor_id)`. `race_results.external_id` from the sketch was dropped (the natural key already provides idempotency). Sprint results are not modelled yet.
 - **`refresh_runs`:** CHECKs enforce non-negative counts, `finished_at >= started_at`, and that terminal statuses have a `finished_at`. Per-source failures live in `errors` JSONB (`[{source_slug, message}]`) and in `sources.last_error`; a run with errors cannot be written as plain `success`.
-- **`investigations`:** adds nullable `story_id`. `investigation_evidence` has PK `(investigation_id, citation_label)` and unique `(investigation_id, source_item_id)`, so a citation label resolves to exactly one record.
+- **`investigations`:** adds nullable `story_id`. `investigation_evidence` has PK `(investigation_id, citation_label)` and unique `(investigation_id, source_item_id)`, so a citation label resolves to exactly one record. Migration `0004` adds `parent_id` (follow-up questions) and `answer_payload` (validated facts, inferences, and unresolved notes only).
 - **`refresh_run_sources` (migration 0002):** one row per source per run with status `success | no_changes | empty | partial | failed`, counts (discovered/new/updated/unchanged/invalid), request count, `error_kind` and a safe `error_message`. A CHECK ties `error_message` to `failed`/`partial` so a failure cannot be stored without a reason. This is what lets the UI show "failed" differently from "no new updates" and "empty".
+- **Item processing (migration 0003):** `item_extractions` (one row per item + content hash: reporting label, category, importance, optional model summary/claims provenance) and `item_entities` (driver/constructor/race/regulation links resolved against structured data). `refresh_runs` gained `phase` (`fetching`/`analysing`/`done`) and analysis counts. `story_items` gained `link_reason`/`link_score`. Reporting labels (`official`/`confirmed`/`analysis`/`rumour`) are decided by code from the publisher and the wording; model uncertainty never makes an item a rumour.
 - **`fetched_at` on structured rows** means "when this row was last *written* from that source" (unchanged rows are not rewritten). Source freshness is `sources.last_success_at`, which only a fully clean check moves.
 - **Structured-data repository** (`db/repositories/f1_data.py`) upserts by natural key with `ON CONFLICT DO UPDATE ... WHERE <values differ>` and reports new/updated/unchanged. A race is only marked `completed` when the results component was read completely.
-- **Not built yet:** a repository for investigations (Stage 6) — only its tables/constraints exist. Rounds that disappear from the upstream calendar (cancelled races renumbering rounds) are not detected.
+- **Not built yet:** detection of rounds that disappear from the upstream calendar. Investigation storage is implemented (Stage 6).
 
 ## 9. API route design
 
@@ -769,11 +770,11 @@ Do work in vertical slices. Every stage should end in a runnable, tested state. 
 - Implement core tables and repositories for sources, items, versions, stories, claims, and refresh runs.
 - Implement `/api/v1/overview`, `/news`, `/stories/{id}`, `/sources`, `/refresh/latest`.
 - Deliverable: API docs load; migrations run; tests prove idempotent persistence.
-- **Status (Stage 2):** persistence layer, Alembic migration `0001`, repositories (sources, source items + versions, stories, claims, refresh runs), `/api/v1/health/db`, `/api/v1/sources`, `/api/v1/refresh/latest`, and tests are implemented. `/api/v1/overview`, `/news`, `/stories/{id}` and seed/fixture tooling are **not started**. Verified against a local throwaway PostgreSQL; a live Neon connection has not been exercised yet (see section 8.1 and README "Database").
+- **Status (Stage 2):** persistence layer, Alembic migrations `0001`–`0003`, repositories, `/api/v1/health/db`, `/api/v1/sources`, `/api/v1/refresh/latest` are implemented. Overview, news and stories read APIs landed in Stage 5.
 
 ### Stage 3 — Structured F1 data
 
-- **Status:** implemented as part of the ingestion slice below (Jolpica adapter -> `races`, `race_sessions`, `race_results`, standings). The read APIs (`/races`, `/standings/*`) and the "fixture fallback when the API is down" are **not started**.
+- **Status:** implemented (Jolpica adapter + `/races`, `/standings/*`, Race Centre UI). Fixture-only fallback when the API process is down is still the empty/error states, not a second hardcoded calendar.
 
 - Implement Jolpica adapter for calendar/results/standings endpoints that are available and appropriate.
 - Normalize and upsert data; show data source and last-updated time.
@@ -783,7 +784,7 @@ Do work in vertical slices. Every stage should end in a runnable, tested state. 
 
 ### Stage 4 — News-source ingestion and change detection
 
-- **Status:** implemented for one news source (official F1 RSS) and one structured source (Jolpica): common adapter contract, polite HTTP client (timeouts, bounded retries/backoff, rate limits, budgets), content-hash change detection with versions, `POST /refresh` + `GET /refresh/{id}`, targeted per-source refresh, scheduled-job CLI (`python -m app.jobs.refresh`), per-source run results. FIA and editorial adapters, the manual-refresh **UI**, and conditional requests (ETag/Last-Modified) are **not started**.
+- **Status:** implemented for one news source (official F1 RSS) and one structured source (Jolpica), plus the manual-refresh UI. FIA and editorial adapters and conditional requests (ETag/Last-Modified) are **not started**.
 
 - Implement official F1 and FIA source adapters first; add only one or two editorial sources after access/terms checks.
 - Normalize records, canonicalize URLs, hash relevant content, save versions, and deduplicate.
@@ -792,6 +793,7 @@ Do work in vertical slices. Every stage should end in a runnable, tested state. 
 
 ### Stage 5 — Gemma extraction and story grouping
 
+- **Status:** implemented. Rule-based labels/entities/grouping run on every refresh; bounded Ollama/`gemma3:4b` extraction is optional and explicit (`LLM_PROVIDER=ollama` or `none`). News feed, story detail and Overview read the same persisted records. Gemini is **not** wired. Model-assisted story linking is **not** started.
 - Implement `LLMProvider`, local Ollama/Gemma adapter, and optional explicit Gemini provider.
 - Add strict Pydantic output schema and prompt versioning.
 - Extract category/entities/claims/summary/importance from new or changed items only.
@@ -800,6 +802,7 @@ Do work in vertical slices. Every stage should end in a runnable, tested state. 
 
 ### Stage 6 — Ask Paddock investigations
 
+- **Status:** implemented. `POST /api/v1/ask` retrieves and ranks stored news in code, calls the configured provider (Ollama/Gemma by default, Gemini only when `LLM_PROVIDER=gemini`), and drops citations that are not in the evidence pack. Follow-ups send `prior_investigation_id`. Fresh retrieval is opt-in (`request_fresh`) and uses the official news adapter without waiting for model extraction.
 - Implement bounded retrieval over stored source items, claims, stories, and structured data.
 - Add `/api/v1/ask` and investigation storage.
 - Validate every citation against supplied evidence.
@@ -808,12 +811,15 @@ Do work in vertical slices. Every stage should end in a runnable, tested state. 
 
 ### Stage 7 — Sentry and optional Browserbase/SerpApi
 
+- **Status:** Sentry is wired for the API and the frontend and stays off without a DSN. SerpApi and Browserbase Search run only when Ask Paddock is asked to discover links, and those links are not treated as evidence. Browser sessions are not used: the current sources work over HTTP, and a session also needs `BROWSERBASE_PROJECT_ID`. Render is documented in `render.yaml` and has not been deployed. Source-map upload needs `SENTRY_AUTH_TOKEN`, which is not configured.
 - Instrument backend spans and errors with Sentry; verify privacy-safe payloads.
 - Add Browserbase/Stagehand only for a tested source that genuinely requires browser retrieval.
 - Add SerpApi only for bounded query discovery if its promotional access/credits are confirmed.
 - Deliverable: a trace screenshot and documented source/LLM latency and failure behavior.
 
 ### Stage 8 — Deployment and scheduled refresh
+
+- **Status (2026-10-25):** `render.yaml` is the blueprint (API, static site, 6-hour refresh). `LLM_PROVIDER=none` on Render because the host cannot reach Ollama. Apply it with the Render CLI after `render login`. Local checks are under Stage 9.
 
 - Deploy API/frontend to Render if practical within the remaining time.
 - Configure secrets in Render environment variables.
@@ -823,6 +829,7 @@ Do work in vertical slices. Every stage should end in a runnable, tested state. 
 
 ### Stage 9 — Evaluation and submission evidence
 
+- **Status (2026-10-25):** local journey checked against Neon. `pytest` 358 passed, 2 skipped. Frontend `npm run build` and `npm run lint` passed (lint warnings only). Ask Paddock with `gemma3:4b` answered a Red Bull question from stored articles and labeled the gap as an assumption.
 - Run unit/API/build/E2E checks.
 - Capture the core workflow: new source item → change detection → extracted evidence → briefing/story → Ask Paddock with citations.
 - Record what works, what fails, latency, model used, and what is deliberately out of scope.

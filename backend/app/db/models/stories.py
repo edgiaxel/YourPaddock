@@ -84,6 +84,10 @@ class StoryItem(Base):
         "relationship", Text, nullable=False, server_default=StoryItemRelationship.SUPPORTS.value
     )
     linked_at: Mapped[datetime] = timestamptz(default_now=True)
+    # Why the grouping step put this item in the story (e.g. "near_duplicate_headline") and
+    # the similarity score it used; NULL for the item that started the story.
+    link_reason: Mapped[str | None] = mapped_column(Text)
+    link_score: Mapped[Decimal | None] = mapped_column(Numeric(4, 3))
 
     story: Mapped[Story] = relationship(back_populates="story_items")
     source_item: Mapped[SourceItem] = relationship()

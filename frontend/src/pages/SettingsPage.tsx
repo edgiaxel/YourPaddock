@@ -3,12 +3,18 @@ import { Server, Database, Cpu, CheckCircle2, AlertCircle, Sun, Moon, Info } fro
 import { PageLayout, SectionDivider } from '../components/PageLayout'
 import { Badge, Skeleton } from '../components/ui'
 import { useTheme } from '../lib/theme'
-import { api, type HealthResponse } from '../lib/api'
+import { POPULAR_TIMEZONES, useTimezone } from '../lib/timezone'
+import { api, type AIStatusResponse, type HealthResponse, type IntegrationStatus } from '../lib/api'
+import { captureFrontendTestError } from '../lib/sentry'
 
 export default function SettingsPage() {
   const { theme, toggle } = useTheme()
+  const { timezone, setTimezone, effectiveTimezone } = useTimezone()
   const [health, setHealth] = useState<HealthResponse | null>(null)
   const [healthStatus, setHealthStatus] = useState<'loading' | 'connected' | 'error'>('loading')
+  const [ai, setAi] = useState<AIStatusResponse | null>(null)
+  const [integrations, setIntegrations] = useState<IntegrationStatus | null>(null)
+  const [sentryNote, setSentryNote] = useState<string | null>(null)
 
   useEffect(() => {
     api.health()
@@ -19,6 +25,12 @@ export default function SettingsPage() {
       .catch(() => {
         setHealthStatus('error')
       })
+    api.getAIStatus()
+      .then(setAi)
+      .catch(() => setAi(null))
+    api.getIntegrations()
+      .then(setIntegrations)
+      .catch(() => setIntegrations(null))
   }, [])
 
   return (
@@ -31,7 +43,7 @@ export default function SettingsPage() {
         <h2 className="text-sm font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--color-text-secondary)', letterSpacing: '0.08em' }}>
           Interface Preferences
         </h2>
-        <div className="card p-5">
+        <div className="card p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>
@@ -63,6 +75,28 @@ export default function SettingsPage() {
                 </>
               )}
             </button>
+          </div>
+
+          <div className="pt-4 border-t border-[var(--color-border)] flex items-center justify-between">
+            <div>
+              <p className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>
+                Grand Prix Display Timezone
+              </p>
+              <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                Selected zone: {effectiveTimezone}
+              </p>
+            </div>
+            <select
+              value={timezone}
+              onChange={e => setTimezone(e.target.value)}
+              className="bg-[var(--color-surface-raised)] border border-[var(--color-border)] text-[var(--color-text-primary)] text-xs rounded-lg px-3 py-2 cursor-pointer outline-none focus:border-[var(--color-accent)]"
+            >
+              {POPULAR_TIMEZONES.map(tz => (
+                <option key={tz.value} value={tz.value}>
+                  {tz.label}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
       </section>
@@ -138,21 +172,60 @@ export default function SettingsPage() {
               <Cpu size={18} className="mt-0.5" style={{ color: 'var(--color-text-secondary)' }} aria-hidden />
               <div>
                 <p className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>
-                  AI Model Architecture
+                  Model provider
                 </p>
                 <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
-                  Primary candidate: Local Gemma (via Ollama). Optional explicit fallback: Gemini API.
+                  {ai
+                    ? `${ai.provider}${ai.model ? ` · ${ai.model}` : ''}${ai.runs_locally ? ' · local' : ''}`
+                    : 'Checking configured provider…'}
                 </p>
+                {ai?.detail && (
+                  <p className="text-xs mt-2" style={{ color: 'var(--color-text-secondary)' }}>
+                    {ai.detail}
+                  </p>
+                )}
                 <div className="flex items-center gap-2 mt-3">
-                  <Badge variant="official">Gemma 2 / Local</Badge>
-                  <Badge variant="technical">Strict Pydantic JSON</Badge>
+                  {ai?.enabled && ai.reachable && ai.model_available ? (
+                    <Badge variant="official">Reachable</Badge>
+                  ) : (
+                    <Badge variant="warning">{ai?.enabled ? 'Unreachable' : 'Disabled'}</Badge>
+                  )}
                 </div>
               </div>
             </div>
-            <Badge variant="technical">Stage 5 Pipeline</Badge>
           </div>
         </div>
       </section>
+
+      {integrations && (
+        <section className="card p-5 mb-8">
+          <p className="text-sm font-semibold mb-2" style={{ color: 'var(--color-text-primary)' }}>
+            Optional integrations
+          </p>
+          <ul className="text-xs space-y-1" style={{ color: 'var(--color-text-secondary)' }}>
+            <li>Sentry: {integrations.integrations.sentry ? 'configured' : 'not configured'}</li>
+            <li>SerpApi: {integrations.integrations.serpapi ? 'configured' : 'not configured'}</li>
+            <li>Browserbase search: {integrations.integrations.browserbase_search ? 'configured' : 'not configured'}</li>
+            <li>Browser sessions: {integrations.integrations.browserbase_sessions ? 'configured' : 'not configured'}</li>
+          </ul>
+          {import.meta.env.DEV && (
+            <button
+              type="button"
+              className="mt-3 text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+              style={{ border: '1px solid var(--color-border)', background: 'var(--color-surface-raised)', color: 'var(--color-text-primary)' }}
+              onClick={() => {
+                const id = captureFrontendTestError()
+                setSentryNote(id ? `Frontend test event ${id}` : 'Sentry is not configured in this frontend build.')
+              }}
+            >
+              Send a frontend Sentry test
+            </button>
+          )}
+          {sentryNote && (
+            <p className="text-xs mt-2" style={{ color: 'var(--color-text-secondary)' }}>{sentryNote}</p>
+          )}
+        </section>
+      )}
 
       <SectionDivider label="Privacy & Attribution Notice" />
 

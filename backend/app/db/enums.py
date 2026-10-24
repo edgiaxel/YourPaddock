@@ -57,6 +57,44 @@ class ClaimType(StrEnum):
     UNKNOWN = "unknown"
 
 
+class ReportLabel(StrEnum):
+    """How an item's ORIGINAL reporting presents its information (decided by code, not the model).
+
+    Derived from the publisher's source type and the wording of the item itself. Model
+    uncertainty never makes an item a rumour; see ``app/services/classification.py``.
+    """
+
+    OFFICIAL = "official"  # announcement/decision published by, or reported as from, an official body
+    CONFIRMED = "confirmed"  # news reported as established fact
+    ANALYSIS = "analysis"  # analysis, opinion, previews, features, betting tips
+    RUMOUR = "rumour"  # the item itself presents the information as unconfirmed
+
+
+class ExtractionStatus(StrEnum):
+    PENDING = "pending"  # rule-based processing done; model extraction not run yet
+    COMPLETED = "completed"  # model extraction stored
+    FAILED = "failed"  # model output unusable (retried on later runs up to a limit)
+    SKIPPED = "skipped"  # no model provider configured; rule-based fields only
+
+
+class EntityType(StrEnum):
+    DRIVER = "driver"
+    CONSTRUCTOR = "constructor"
+    RACE = "race"
+    REGULATION = "regulation"
+
+
+class EntityMethod(StrEnum):
+    RULE = "rule"  # name matched in the item text against structured data / keyword list
+    MODEL = "model"  # named by the model, then grounded in the text and resolved by code
+
+
+class RefreshPhase(StrEnum):
+    FETCHING = "fetching"
+    ANALYSING = "analysing"
+    DONE = "done"
+
+
 class RaceStatus(StrEnum):
     SCHEDULED = "scheduled"
     COMPLETED = "completed"

@@ -209,11 +209,12 @@ async def test_a_failed_source_is_recorded_not_mistaken_for_no_news(database, we
 
 async def test_when_every_source_fails_the_run_is_failed(database, web):
     web.feed_status = 500
+    web.editorial_status = 500
     web.jolpica.fail["schedule"] = 503
     run = await refresh(make_service(database, web))
     assert run.status == RefreshStatus.FAILED
     assert {s.status for s in run.sources} == {SourceRunStatus.FAILED}
-    assert {e.source_slug for e in run.errors} == {NEWS, JOLPICA}
+    assert {NEWS, JOLPICA} <= {e.source_slug for e in run.errors}
     assert await count(database, SourceItem) == 0 and await count(database, Race) == 0
     assert run.items_new == 0 and "failed" in run.summary.lower()
 
@@ -361,7 +362,7 @@ async def test_disabled_sources_are_skipped_and_all_disabled_is_a_failure_not_su
     service = make_service(database, web)
     await refresh(service)
     async with database.session_scope() as session:
-        for slug in (NEWS, JOLPICA):
+        for slug in service._specs:
             await sources_repo.upsert_source(session, (await _registry(slug, service)), update_enabled=True)
     run = await refresh(service)
     assert run.sources_attempted == 0 and run.status == RefreshStatus.FAILED

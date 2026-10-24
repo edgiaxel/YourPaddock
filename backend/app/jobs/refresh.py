@@ -21,8 +21,12 @@ from app.db.repositories import refresh_runs as runs_repo
 from app.db.session import Database
 from app.db.url import DatabaseConfigError
 from app.schemas.refresh import RefreshRunRead
-from app.services.refresh_service import RefreshAlreadyRunningError, RefreshService, UnknownSourceError
-from app.sources.registry import default_specs
+from app.services.refresh_service import (
+    RefreshAlreadyRunningError,
+    RefreshService,
+    UnknownSourceError,
+    build_refresh_service,
+)
 
 EXIT_CODES = {
     RefreshStatus.SUCCESS: 0,
@@ -32,7 +36,7 @@ EXIT_CODES = {
 
 
 def build_service(database: Database) -> RefreshService:
-    return RefreshService(database, settings, default_specs(settings))
+    return build_refresh_service(database, settings)
 
 
 async def run_job(trigger: RefreshTrigger, source_slugs: list[str] | None) -> int:

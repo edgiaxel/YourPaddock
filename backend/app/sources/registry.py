@@ -8,7 +8,8 @@ from urllib.parse import urlsplit
 from app.core.config import Settings
 from app.db.enums import AccessMethod, SourceType
 from app.schemas.sources import SourceUpsert
-from app.sources import f1_news, jolpica
+from app.integrations.browserbase_fetch import BrowserbaseFetchClient
+from app.sources import editorial_rss, f1_news, fia_documents, jolpica
 from app.sources.base import SourceAdapter
 from app.sources.http import BoundHttp, RequestPolicy
 
@@ -32,7 +33,7 @@ def _host(url: str) -> str:
 
 
 def default_specs(settings: Settings) -> list[SourceSpec]:
-    return [
+    specs = [
         SourceSpec(
             registry=SourceUpsert(
                 slug=f1_news.SLUG,
@@ -83,3 +84,55 @@ def default_specs(settings: Settings) -> list[SourceSpec]:
             ),
         ),
     ]
+    for feed in editorial_rss.FEEDS:
+        specs.append(
+            SourceSpec(
+                registry=SourceUpsert(
+                    slug=feed.slug,
+                    name=feed.name,
+                    base_url=feed.feed_url,
+                    source_type=SourceType.EDITORIAL,
+                    access_method=AccessMethod.RSS,
+                    terms_url=feed.terms_url,
+                    terms_reviewed_at=TERMS_REVIEWED_AT,
+                    attribution_text=feed.attribution,
+                    owner=feed.owner,
+                    rate_limit_seconds=2,
+                ),
+                request_policy=RequestPolicy(
+                    allowed_hosts=frozenset({_host(feed.feed_url)}),
+                    min_interval_seconds=1.0,
+                    max_requests=4,
+                ),
+                build=lambda http, feed=feed: editorial_rss.EditorialRssAdapter(http, feed),
+            )
+        )
+    key = settings.browserbase_api_key.get_secret_value() if settings.browserbase_api_key else ""
+    if key.strip():
+        specs.append(
+            SourceSpec(
+                registry=SourceUpsert(
+                    slug=fia_documents.SLUG,
+                    name="FIA documents",
+                    base_url="https://www.fia.com/documents",
+                    source_type=SourceType.FIA,
+                    access_method=AccessMethod.HTML,
+                    terms_url="https://www.fia.com/legal-notice",
+                    terms_reviewed_at=TERMS_REVIEWED_AT,
+                    attribution_text=(
+                        "Titles and links from the public FIA documents index. Document files are not stored."
+                    ),
+                    owner="FIA",
+                    rate_limit_seconds=10,
+                ),
+                request_policy=RequestPolicy(
+                    allowed_hosts=frozenset({"api.browserbase.com"}),
+                    min_interval_seconds=10,
+                    max_requests=2,
+                ),
+                build=lambda http, fetch_key=key: fia_documents.FiaDocumentsAdapter(
+                    BrowserbaseFetchClient(fetch_key)
+                ),
+            )
+        )
+    return specs

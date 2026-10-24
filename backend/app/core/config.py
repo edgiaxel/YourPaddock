@@ -1,6 +1,7 @@
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -16,9 +17,12 @@ class Settings(BaseSettings):
 
     # Database. SecretStr keeps the URL out of repr()/logs/tracebacks.
     # database_url: pooled Neon string for runtime traffic.
-    # database_url_direct: optional unpooled Neon string, used only by Alembic.
+    # database_url_direct: unpooled string for Alembic. Neon CLI names this DATABASE_URL_UNPOOLED.
     database_url: SecretStr | None = None
-    database_url_direct: SecretStr | None = None
+    database_url_direct: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("database_url_direct", "DATABASE_URL_DIRECT", "DATABASE_URL_UNPOOLED"),
+    )
     db_pool_size: int = Field(default=5, ge=1, le=50)
     db_max_overflow: int = Field(default=5, ge=0, le=50)
     db_pool_timeout_seconds: float = Field(default=10.0, gt=0)
@@ -47,6 +51,40 @@ class Settings(BaseSettings):
     # Required (as a Bearer token) for the targeted per-source refresh endpoint outside development.
     refresh_admin_token: SecretStr | None = None
 
+    # Model provider. Selection is explicit: there is no silent fallback to a hosted model.
+    # "none" disables model extraction; rule-based labels, entities and grouping still run.
+    llm_provider: Literal["ollama", "gemini", "none"] = "ollama"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "gemma3:4b"
+    # Used only when LLM_PROVIDER=gemini. Never selected automatically.
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-2.5-flash"
+    llm_timeout_seconds: float = Field(default=180.0, gt=0, le=900)
+    llm_num_ctx: int = Field(default=4096, ge=1024, le=32768)
+
+    # Item processing after each refresh. Model extraction is slow on CPU, so it is bounded per
+    # run; items left over stay "pending" and are picked up by the next run.
+    processing_max_items_per_run: int = Field(default=300, ge=1, le=5000)
+    extraction_max_items_per_run: int = Field(default=10, ge=0, le=500)
+    extraction_time_budget_seconds: float = Field(default=240.0, gt=0, le=3600)
+    extraction_max_attempts: int = Field(default=3, ge=1, le=10)
+
+    # A news source whose last successful check is older than this is shown as stale.
+    news_stale_after_seconds: float = Field(default=6 * 3600, gt=0)
+
+    # Observability. Empty DSN disables Sentry; the app still starts.
+    sentry_dsn: SecretStr | None = None
+    sentry_environment: str | None = None
+    sentry_release: str = "your-paddock@0.1.0"
+    sentry_traces_sample_rate: float = Field(default=0.1, ge=0, le=1)
+
+    # Optional discovery. Neither is called unless Ask Paddock is asked to discover.
+    serpapi_api_key: SecretStr | None = None
+    browserbase_api_key: SecretStr | None = None
+    browserbase_project_id: str | None = None
+    browserbase_search_mode: Literal["fast", "advanced"] = "fast"
+    discovery_max_results: int = Field(default=5, ge=1, le=10)
+
     # Repo-root .env is the documented location; backend/.env is also honoured.
     # Later files win, real environment variables win over both.
     model_config = {
@@ -55,7 +93,10 @@ class Settings(BaseSettings):
         "extra": "ignore",
     }
 
-    @field_validator("database_url", "database_url_direct", "refresh_admin_token", mode="before")
+    @field_validator(
+        "database_url", "database_url_direct", "refresh_admin_token", "gemini_api_key",
+        "sentry_dsn", "serpapi_api_key", "browserbase_api_key", mode="before",
+    )
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
@@ -64,3 +105,7 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def get_settings() -> Settings:
+    return settings

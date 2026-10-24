@@ -98,13 +98,18 @@ export function EmptyState({ icon, title, description, action }: EmptyStateProps
 }
 
 // ── Status badge ──────────────────────────────────────────────────────────────
-type BadgeVariant = 'official' | 'technical' | 'rumour' | 'analysis' | 'default'
+type BadgeVariant = 'official' | 'confirmed' | 'technical' | 'rumour' | 'analysis' | 'warning' | 'default'
 
 const BADGE_STYLES: Record<BadgeVariant, React.CSSProperties> = {
   official: {
     background: 'rgba(75, 174, 120, 0.15)',
     color: 'var(--color-success)',
     border: '1px solid rgba(75, 174, 120, 0.3)',
+  },
+  confirmed: {
+    background: 'rgba(75, 174, 120, 0.08)',
+    color: 'var(--color-text-primary)',
+    border: '1px solid rgba(75, 174, 120, 0.25)',
   },
   technical: {
     background: 'rgba(166, 166, 174, 0.10)',
@@ -120,6 +125,11 @@ const BADGE_STYLES: Record<BadgeVariant, React.CSSProperties> = {
     background: 'rgba(166, 166, 174, 0.10)',
     color: 'var(--color-text-secondary)',
     border: '1px solid var(--color-border)',
+  },
+  warning: {
+    background: 'rgba(229, 162, 59, 0.12)',
+    color: 'var(--color-warning)',
+    border: '1px solid rgba(229, 162, 59, 0.28)',
   },
   default: {
     background: 'var(--color-surface-raised)',

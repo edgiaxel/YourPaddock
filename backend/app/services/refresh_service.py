@@ -5,7 +5,9 @@ Sequence for a run:
    manual triggers), sync the source registry, create the ``refresh_runs`` row.
 2. ``execute``: fetch all enabled sources concurrently (bounded; adapters never write to the DB),
    then persist each source in its OWN transaction and record a ``refresh_run_sources`` row.
-3. Close the run: ``success`` / ``partial_success`` / ``failed``.
+3. ``ItemProcessor``: label, link entities, group into stories, bounded model extraction
+   (its problems are reported as ``analysis_error`` and never change the run status).
+4. Close the run: ``success`` / ``partial_success`` / ``failed``.
 
 A failed fetch is recorded as a failure. It is never treated as "nothing changed": per source the
 outcome is exactly one of success, no_changes, empty (successful check, zero items), partial, failed.
@@ -22,15 +24,16 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import Settings
-from app.db.enums import ErrorKind, RefreshStatus, RefreshTrigger, SourceRunStatus
+from app.db.enums import ErrorKind, RefreshPhase, RefreshStatus, RefreshTrigger, SourceRunStatus
 from app.db.models import Source
 from app.db.repositories import f1_data, refresh_runs as runs_repo, source_items as items_repo
 from app.db.repositories import sources as sources_repo
 from app.db.repositories.f1_data import UpsertCounts
 from app.db.repositories.source_items import ItemOutcome
 from app.db.session import Database
-from app.schemas.refresh import RefreshError, RefreshRunFinish
+from app.schemas.refresh import RefreshError, RefreshRunFinish, RunAnalysisProgress
 from app.schemas.sources import SourceItemUpsert
+from app.services.item_processing import ItemProcessor, ProcessingReport
 from app.sources.base import AdapterResult, FetchContext
 from app.sources.errors import SourceError
 from app.sources.http import PoliteHttpClient, RetryPolicy
@@ -76,6 +79,27 @@ class _SourceOutcome:
     error_message: str | None = None
 
 
+def _analysis_from(report: ProcessingReport) -> RunAnalysisProgress:
+    return RunAnalysisProgress(
+        items_processed=report.processed,
+        items_extracted=report.extracted,
+        extraction_failures=report.extraction_failures,
+        extraction_pending=report.extraction_pending,
+        analysis_error=report.analysis_error[:300] if report.analysis_error else None,
+    )
+
+
+def _analysis_text(analysis: RunAnalysisProgress) -> str:
+    text = f" Processed {analysis.items_processed} item(s)"
+    if analysis.items_extracted or analysis.extraction_failures or analysis.extraction_pending:
+        text += (f"; model extraction: {analysis.items_extracted} done, {analysis.extraction_failures} failed, "
+                 f"{analysis.extraction_pending} pending")
+    text += "."
+    if analysis.analysis_error:
+        text += f" Model step: {analysis.analysis_error}"
+    return text
+
+
 def default_http_factory(settings: Settings) -> Callable[[], PoliteHttpClient]:
     def make() -> PoliteHttpClient:
         return PoliteHttpClient(
@@ -91,6 +115,15 @@ def default_http_factory(settings: Settings) -> Callable[[], PoliteHttpClient]:
     return make
 
 
+def build_refresh_service(database: Database, settings: Settings) -> "RefreshService":
+    """The production pipeline (registered sources + item processing with the configured model)."""
+    from app.ai.factory import build_llm_provider
+    from app.sources.registry import default_specs
+
+    processor = ItemProcessor(database, settings, build_llm_provider(settings))
+    return RefreshService(database, settings, default_specs(settings), processor=processor)
+
+
 class RefreshService:
     def __init__(
         self,
@@ -100,12 +133,14 @@ class RefreshService:
         *,
         http_factory: Callable[[], PoliteHttpClient] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        processor: ItemProcessor | None = None,
     ) -> None:
         self._db = database
         self._settings = settings
         self._specs = {spec.slug: spec for spec in specs}
         self._http_factory = http_factory or default_http_factory(settings)
         self._clock = clock
+        self._processor = processor
 
     @property
     def known_slugs(self) -> set[str]:
@@ -153,16 +188,28 @@ class RefreshService:
 
     # --- 2. execute -------------------------------------------------------------------------
 
-    async def run(self, trigger: RefreshTrigger, *, source_slugs: list[str] | None = None) -> UUID:
+    async def run(
+        self,
+        trigger: RefreshTrigger,
+        *,
+        source_slugs: list[str] | None = None,
+        extraction_limit: int | None = None,
+    ) -> UUID:
         run_id = await self.start(trigger)
-        await self.execute(run_id, source_slugs=source_slugs)
+        await self.execute(run_id, source_slugs=source_slugs, extraction_limit=extraction_limit)
         return run_id
 
-    async def execute(self, run_id: UUID, *, source_slugs: list[str] | None = None) -> None:
+    async def execute(
+        self,
+        run_id: UUID,
+        *,
+        source_slugs: list[str] | None = None,
+        extraction_limit: int | None = None,
+    ) -> None:
         """Run the pipeline for an already-created run. Always closes the run; never raises
         (except cancellation), so it is safe as a background task."""
         try:
-            await self._execute(run_id, source_slugs)
+            await self._execute(run_id, source_slugs, extraction_limit=extraction_limit)
         except asyncio.CancelledError:
             await self._close_failed(run_id, "Run was cancelled before it finished.")
             raise
@@ -170,7 +217,9 @@ class RefreshService:
             logger.exception("Refresh run %s crashed: %s", run_id, type(exc).__name__)
             await self._close_failed(run_id, "Run failed unexpectedly.")
 
-    async def _execute(self, run_id: UUID, source_slugs: list[str] | None) -> None:
+    async def _execute(
+        self, run_id: UUID, source_slugs: list[str] | None, *, extraction_limit: int | None = None
+    ) -> None:
         self.validate_slugs(source_slugs)
         selected = [s for s in self._specs.values() if source_slugs is None or s.slug in source_slugs]
 
@@ -182,7 +231,31 @@ class RefreshService:
 
         fetched = await self._fetch_all(targets)
         outcomes = [await self._persist(run_id, item) for item in fetched]
-        await self._finish(run_id, outcomes, disabled)
+        analysis = await self._analyse(run_id, extraction_limit=extraction_limit)
+        await self._finish(run_id, outcomes, disabled, analysis)
+
+    async def _analyse(self, run_id: UUID, *, extraction_limit: int | None = None) -> RunAnalysisProgress | None:
+        """Label, link and group stored items, then run bounded model extraction.
+
+        Never fails the run: source outcomes decide the run status; analysis problems are
+        reported separately (``analysis_error``) and leftover items stay pending.
+        """
+        if self._processor is None:
+            return None
+
+        async def progress(report: ProcessingReport) -> None:
+            async with self._db.session_scope() as session:
+                await runs_repo.update_progress(session, run_id, phase=RefreshPhase.ANALYSING,
+                                                analysis=_analysis_from(report))
+
+        async with self._db.session_scope() as session:
+            await runs_repo.update_progress(session, run_id, phase=RefreshPhase.ANALYSING)
+        try:
+            report = await self._processor.process(progress=progress, extraction_limit=extraction_limit)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Item processing for run %s crashed: %s", run_id, type(exc).__name__)
+            return RunAnalysisProgress(analysis_error="Item processing failed unexpectedly.")
+        return _analysis_from(report)
 
     async def _fetch_all(self, targets: list[tuple[SourceSpec, Source]]) -> list[_Fetched]:
         if not targets:
@@ -353,7 +426,10 @@ class RefreshService:
 
     # --- 3. finish --------------------------------------------------------------------------
 
-    async def _finish(self, run_id: UUID, outcomes: list[_SourceOutcome], disabled: list[str]) -> None:
+    async def _finish(
+        self, run_id: UUID, outcomes: list[_SourceOutcome], disabled: list[str],
+        analysis: RunAnalysisProgress | None = None,
+    ) -> None:
         failed = [o for o in outcomes if o.status == SourceRunStatus.FAILED]
         partial = [o for o in outcomes if o.status == SourceRunStatus.PARTIAL]
         total = UpsertCounts()
@@ -375,6 +451,8 @@ class RefreshService:
             errors = [RefreshError(message=text)]
         counts_text = f"{total.new} new, {total.updated} updated, {total.unchanged} unchanged"
         disabled_text = f" Skipped disabled: {', '.join(disabled)}." if disabled else ""
+        if analysis is not None:
+            disabled_text += _analysis_text(analysis)
         async with self._db.session_scope() as session:
             await runs_repo.finish_run(
                 session, run_id,
@@ -388,6 +466,7 @@ class RefreshService:
                     errors=errors,
                     summary=f"{text} {counts_text}.{disabled_text}",
                     finished_at=self._clock(),
+                    analysis=analysis,
                 ),
             )
 

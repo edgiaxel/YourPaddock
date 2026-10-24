@@ -10,8 +10,10 @@ from app.core.config import settings
 from app.core.errors import register_error_handlers
 from app.db.session import Database
 from app.db.url import DatabaseConfigError
-from app.services.refresh_service import RefreshService
-from app.sources.registry import default_specs
+from app.ai.base import LLMProvider
+from app.ai.factory import build_llm_provider
+from app.integrations.sentry import init_sentry
+from app.services.refresh_service import RefreshService, build_refresh_service
 
 logger = logging.getLogger(__name__)
 
@@ -21,14 +23,21 @@ def _database_from_settings() -> Database | None:
 
 
 def _refresh_service_from_settings(database: Database) -> RefreshService:
-    return RefreshService(database, settings, default_specs(settings))
+    return build_refresh_service(database, settings)
+
+
+def _llm_provider_from_settings() -> LLMProvider | None:
+    return build_llm_provider(settings)
 
 
 def create_app(
     database_factory: Callable[[], Database | None] = _database_from_settings,
     refresh_service_factory: Callable[[Database], RefreshService] = _refresh_service_from_settings,
+    llm_provider_factory: Callable[[], LLMProvider | None] = _llm_provider_from_settings,
 ) -> FastAPI:
     """Application factory. Factories are injectable so tests never touch real config or the network."""
+
+    init_sentry(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -40,6 +49,7 @@ def create_app(
         # The engine connects lazily. No DDL runs here: schema changes go through Alembic.
         app.state.database = database
         app.state.refresh_service = refresh_service_factory(database) if database is not None else None
+        app.state.llm_provider = llm_provider_factory()
         try:
             yield
         finally:

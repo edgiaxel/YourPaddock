@@ -1,0 +1,38 @@
+"""Importing this package registers every model on ``Base.metadata`` (needed by Alembic)."""
+
+from app.db.models.f1 import (
+    Circuit,
+    Constructor,
+    ConstructorStanding,
+    Driver,
+    DriverStanding,
+    Race,
+    RaceResult,
+    RaceSession,
+    Season,
+)
+from app.db.models.runs import Investigation, InvestigationEvidence, RefreshRun, RefreshRunSource
+from app.db.models.sources import Source, SourceItem, SourceItemVersion
+from app.db.models.stories import Claim, Story, StoryItem
+
+__all__ = [
+    "Circuit",
+    "Claim",
+    "Constructor",
+    "ConstructorStanding",
+    "Driver",
+    "DriverStanding",
+    "Investigation",
+    "InvestigationEvidence",
+    "Race",
+    "RaceResult",
+    "RaceSession",
+    "RefreshRun",
+    "RefreshRunSource",
+    "Season",
+    "Source",
+    "SourceItem",
+    "SourceItemVersion",
+    "Story",
+    "StoryItem",
+]

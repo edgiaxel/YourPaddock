@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+   <rss version="2.0" xmlns:dc="https://purl.org/dc/elements/1.1/">
+    <channel>
+      <title>Latest F1 News</title>
+      <link>https://www.formula1.com</link>
+      <description>Synthetic test feed shaped like the real one (no pubDate).</description>
+      <item>
+              <title>Team confirms new floor for the Testland GP</title>
+              <description>The team has confirmed a revised floor will run in practice.</description>
+              <link>https://www.formula1.com/en/latest/article/team-confirms-new-floor.1AAAAAAAAAAAAAAAAAAAAA</link>
+              <dc:creator> Formula 1 </dc:creator>
+              <guid isPermaLink="true">https://www.formula1.com/en/latest/article/team-confirms-new-floor.1AAAAAAAAAAAAAAAAAAAAA</guid>
+              </item><item>
+              <title>Stewards issue decision on Turn 1 incident (updated)</title>
+              <description>The stewards have published their decision and a five-second penalty.</description>
+              <link>https://www.formula1.com/en/latest/article/stewards-decision-on-turn-1-incident.2BBBBBBBBBBBBBBBBBBBBB</link>
+              <dc:creator> Formula 1 </dc:creator>
+              <guid isPermaLink="true">https://www.formula1.com/en/latest/article/stewards-decision-on-turn-1-incident.2BBBBBBBBBBBBBBBBBBBBB</guid>
+              </item><item>
+              <title>Preview: what to expect in Sprintville</title>
+              <description>A look at the weekend ahead.</description>
+              <link>https://www.formula1.com/en/latest/article/preview-sprintville.3CCCCCCCCCCCCCCCCCCCCC</link>
+              <dc:creator> Formula 1 </dc:creator>
+              <guid isPermaLink="true">https://www.formula1.com/en/latest/article/preview-sprintville.3CCCCCCCCCCCCCCCCCCCCC</guid>
+              </item><item>
+              <title>Late news: reserve driver confirmed</title>
+              <description>A reserve driver has been named.</description>
+              <link>https://www.formula1.com/en/latest/article/reserve-driver-confirmed.4DDDDDDDDDDDDDDDDDDDDD</link>
+              <dc:creator> Formula 1 </dc:creator>
+              <guid isPermaLink="true">https://www.formula1.com/en/latest/article/reserve-driver-confirmed.4DDDDDDDDDDDDDDDDDDDDD</guid>
+              </item>
+    </channel>
+   </rss>

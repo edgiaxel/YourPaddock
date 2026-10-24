@@ -1,0 +1,103 @@
+{
+ "MRData": {
+  "xmlns": "",
+  "series": "f1",
+  "url": "https://api.test/2099.json",
+  "limit": "100",
+  "offset": "0",
+  "total": "3",
+  "RaceTable": {
+   "season": "2099",
+   "Races": [
+    {
+     "season": "2099",
+     "round": "1",
+     "url": "https://example.test/r1",
+     "raceName": "Testland Grand Prix",
+     "Circuit": {
+      "circuitId": "test_ring",
+      "url": "https://example.test/test_ring",
+      "circuitName": "Test Ring",
+      "Location": {
+       "lat": "10.5",
+       "long": "20.25",
+       "locality": "Testville",
+       "country": "Testland"
+      }
+     },
+     "date": "2099-03-08",
+     "time": "04:00:00Z",
+     "FirstPractice": {
+      "date": "2099-03-06",
+      "time": "01:30:00Z"
+     },
+     "SecondPractice": {
+      "date": "2099-03-06",
+      "time": "05:00:00Z"
+     },
+     "ThirdPractice": {
+      "date": "2099-03-07",
+      "time": "01:30:00Z"
+     },
+     "Qualifying": {
+      "date": "2099-03-07",
+      "time": "05:00:00Z"
+     }
+    },
+    {
+     "season": "2099",
+     "round": "2",
+     "url": "https://example.test/r2",
+     "raceName": "Sprintville Grand Prix",
+     "Circuit": {
+      "circuitId": "sprint_park",
+      "url": "https://example.test/sprint_park",
+      "circuitName": "Sprint Park",
+      "Location": {
+       "lat": "-33.0",
+       "long": "151.5",
+       "locality": "Sprintville",
+       "country": "Sprintland"
+      }
+     },
+     "date": "2099-03-22",
+     "time": "07:00:00Z",
+     "FirstPractice": {
+      "date": "2099-03-20",
+      "time": "03:30:00Z"
+     },
+     "SprintQualifying": {
+      "date": "2099-03-20",
+      "time": "07:30:00Z"
+     },
+     "Sprint": {
+      "date": "2099-03-21",
+      "time": "03:00:00Z"
+     },
+     "Qualifying": {
+      "date": "2099-03-21",
+      "time": "07:00:00Z"
+     }
+    },
+    {
+     "season": "2099",
+     "round": "3",
+     "url": "https://example.test/r3",
+     "raceName": "Futurestadt Grand Prix",
+     "Circuit": {
+      "circuitId": "future_stadt",
+      "url": "https://example.test/future_stadt",
+      "circuitName": "Future Stadt",
+      "Location": {
+       "lat": "48.0",
+       "long": "11.0",
+       "locality": "Futurestadt",
+       "country": "Futureland"
+      }
+     },
+     "date": "2099-04-12"
+    }
+   ]
+  }
+ }
+}

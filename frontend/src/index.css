@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+/* ── Design tokens from Stitch "Paddock Telemetry" design system ───────── */
+@theme {
+  /* Canvas & surfaces */
+  --color-canvas:          #0B0B0D;
+  --color-surface:         #141418;
+  --color-surface-raised:  #1B1B21;
+  --color-surface-high:    #2A2A2C;
+
+  /* Borders */
+  --color-border:          #2B2B32;
+  --color-border-subtle:   #2B2B32;
+
+  /* Text */
+  --color-text-primary:    #F5F5F6;
+  --color-text-secondary:  #A6A6AE;
+
+  /* Accent */
+  --color-accent:          #E10600;
+  --color-accent-hover:    #C30500;
+  --color-accent-active:   #9E0400;
+
+  /* Status */
+  --color-success:         #4BAE78;
+  --color-warning:         #E5A23B;
+  --color-error:           #E45D5D;
+
+  /* Light mode overrides (applied via .light class on <html>) */
+  --color-canvas-light:         #F5F5F6;
+  --color-surface-light:        #FFFFFF;
+  --color-surface-raised-light: #ECEDEF;
+  --color-border-light:         #DADAE0;
+  --color-text-primary-light:   #161619;
+  --color-text-secondary-light: #66666F;
+
+  /* Typography scale */
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+
+  /* Spacing scale (4px base) */
+  --spacing-xs:  0.25rem;   /* 4px  */
+  --spacing-sm:  0.5rem;    /* 8px  */
+  --spacing-md:  0.75rem;   /* 12px */
+  --spacing-lg:  1rem;      /* 16px */
+  --spacing-xl:  1.5rem;    /* 24px */
+  --spacing-2xl: 2rem;      /* 32px */
+
+  /* Radius */
+  --radius-sm:   0.5rem;    /* 8px  – inputs, buttons */
+  --radius-md:   0.75rem;   /* 12px – cards, panels   */
+  --radius-lg:   1rem;      /* 16px – nav island       */
+  --radius-full: 9999px;    /* chips/pills             */
+}
+
+/* ── Base resets ──────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  scroll-behavior: smooth;
+}
+
+/* Default: dark mode */
+html {
+  background-color: var(--color-canvas);
+  color: var(--color-text-primary);
+}
+
+/* Light mode */
+html.light {
+  background-color: var(--color-canvas-light);
+  color: var(--color-text-primary-light);
+}
+
+body { margin: 0; }
+
+/* ── Tabular figures for all numeric content ─────────────────────────── */
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* ── Reduced-motion ──────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ── Floating nav clearance ──────────────────────────────────────────── */
+.nav-offset { padding-top: 4.5rem; }
+
+/* ── Scrollbar styling ───────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--color-canvas); }
+::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--color-text-secondary); }
+
+/* ── Focus visible ───────────────────────────────────────────────────── */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ── Card component base ─────────────────────────────────────────────── */
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+html.light .card {
+  background: var(--color-surface-light);
+  border-color: var(--color-border-light);
+}

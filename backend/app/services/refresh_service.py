@@ -141,6 +141,7 @@ class RefreshService:
         self._http_factory = http_factory or default_http_factory(settings)
         self._clock = clock
         self._processor = processor
+        self._pulse_task: asyncio.Task | None = None
 
     @property
     def known_slugs(self) -> set[str]:
@@ -233,6 +234,29 @@ class RefreshService:
         outcomes = [await self._persist(run_id, item) for item in fetched]
         analysis = await self._analyse(run_id, extraction_limit=extraction_limit)
         await self._finish(run_id, outcomes, disabled, analysis)
+        self._schedule_pulse(outcomes)
+
+    def _schedule_pulse(self, outcomes: list[_SourceOutcome]) -> None:
+        """Start a briefing after the run is closed, without waiting for the model.
+
+        The HTTP handler already returned. The cron job awaits ``pulse_task`` before exit.
+        A disabled model does not start a task and does not replace a saved briefing.
+        """
+        if self._settings.llm_provider == "none":
+            return
+        if not outcomes or all(item.status == SourceRunStatus.FAILED for item in outcomes):
+            return
+        if not any(item.counts.new + item.counts.updated > 0 for item in outcomes):
+            return
+        from app.services.pulse_service import generate_if_needed
+
+        task = asyncio.create_task(generate_if_needed(self._db, self._settings))
+        self._pulse_task = task
+        task.add_done_callback(lambda finished: None)
+
+    @property
+    def pulse_task(self) -> asyncio.Task | None:
+        return self._pulse_task
 
     async def _analyse(self, run_id: UUID, *, extraction_limit: int | None = None) -> RunAnalysisProgress | None:
         """Label, link and group stored items, then run bounded model extraction.

@@ -33,14 +33,16 @@ class OllamaProvider:
             transport=self._transport,
         )
 
-    async def generate_json(self, *, system: str, prompt: str, schema: dict[str, Any]) -> LLMResponse:
+    async def generate_json(
+        self, *, system: str, prompt: str, schema: dict[str, Any], max_tokens: int = 700,
+    ) -> LLMResponse:
         payload = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
             "format": schema,  # Ollama structured outputs: constrains decoding to this JSON schema
             "stream": False,
             "keep_alive": "10m",
-            "options": {"temperature": 0, "num_ctx": self._num_ctx, "num_predict": 700},
+            "options": {"temperature": 0, "num_ctx": self._num_ctx, "num_predict": max_tokens},
         }
         started = time.monotonic()
         try:

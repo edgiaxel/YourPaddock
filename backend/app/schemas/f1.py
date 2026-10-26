@@ -138,6 +138,33 @@ class ConstructorStandingsResponse(ReadModel):
     source_attribution: str = "Data via Jolpica-F1 (CC BY-NC-SA 4.0)"
 
 
+class PulseDevelopment(ReadModel):
+    title: str
+    reported: str
+    why_it_matters: str
+    story_id: str
+    source_item_ids: list[str] = []
+    confidence: str
+    status: str
+    source_count: int = 0
+
+
+class PulseOut(ReadModel):
+    """Latest saved Paddock Pulse. `state` describes freshness, not a live model call."""
+
+    state: str
+    model_enabled: bool
+    headline: str | None = None
+    developments: list[PulseDevelopment] = []
+    open_questions: list[str] = []
+    watch_items: list[str] = []
+    generated_at: UTCDatetime | None = None
+    model_provider: str | None = None
+    model_name: str | None = None
+    prompt_version: str | None = None
+    error: str | None = None
+
+
 class OverviewResponse(ReadModel):
     season: int
     next_race: RaceSummaryOut | None = None
@@ -151,3 +178,4 @@ class OverviewResponse(ReadModel):
     changes: ChangesResponse | None = None
     latest_refresh: RefreshBrief | None = None
     news_sources: list[SourceFreshness] = []
+    pulse: PulseOut | None = None

@@ -54,6 +54,8 @@ async def run_job(trigger: RefreshTrigger, source_slugs: list[str] | None) -> in
         service.validate_slugs(source_slugs)
         run_id = await service.start(trigger)
         await service.execute(run_id, source_slugs=source_slugs)
+        if service.pulse_task is not None:
+            await service.pulse_task
         async with database.session_scope() as session:
             run = await runs_repo.get_run_with_sources(session, run_id)
             read = RefreshRunRead.from_run(run)

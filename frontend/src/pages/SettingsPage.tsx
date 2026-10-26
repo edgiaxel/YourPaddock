@@ -4,7 +4,8 @@ import { PageLayout, SectionDivider } from '../components/PageLayout'
 import { Badge, Skeleton } from '../components/ui'
 import { useTheme } from '../lib/theme'
 import { POPULAR_TIMEZONES, useTimezone } from '../lib/timezone'
-import { api, type AIStatusResponse, type HealthResponse, type IntegrationStatus } from '../lib/api'
+import { api, type AIStatusResponse, type ConstructorStandingsResponse, type DriverStandingsResponse, type HealthResponse, type IntegrationStatus } from '../lib/api'
+import { STORY_CATEGORIES, readWatchlist, writeWatchlist, type Watchlist } from '../lib/watchlist'
 import { captureFrontendTestError } from '../lib/sentry'
 
 export default function SettingsPage() {
@@ -15,6 +16,9 @@ export default function SettingsPage() {
   const [ai, setAi] = useState<AIStatusResponse | null>(null)
   const [integrations, setIntegrations] = useState<IntegrationStatus | null>(null)
   const [sentryNote, setSentryNote] = useState<string | null>(null)
+  const [watch, setWatch] = useState<Watchlist>(() => readWatchlist())
+  const [drivers, setDrivers] = useState<DriverStandingsResponse | null>(null)
+  const [constructors, setConstructors] = useState<ConstructorStandingsResponse | null>(null)
 
   useEffect(() => {
     api.health()
@@ -31,7 +35,22 @@ export default function SettingsPage() {
     api.getIntegrations()
       .then(setIntegrations)
       .catch(() => setIntegrations(null))
+    api.getDriverStandings().then(setDrivers).catch(() => setDrivers(null))
+    api.getConstructorStandings().then(setConstructors).catch(() => setConstructors(null))
   }, [])
+
+  function toggleWatch(list: keyof Watchlist, value: string) {
+    setWatch(current => {
+      const next = {
+        ...current,
+        [list]: current[list].includes(value)
+          ? current[list].filter(item => item !== value)
+          : [...current[list], value],
+      }
+      writeWatchlist(next)
+      return next
+    })
+  }
 
   return (
     <PageLayout
@@ -98,6 +117,62 @@ export default function SettingsPage() {
               ))}
             </select>
           </div>
+        </div>
+      </section>
+
+      <section className="mb-8">
+        <h2 className="text-sm font-semibold mb-3" style={{ color: 'var(--color-text-secondary)' }}>
+          Followed names
+        </h2>
+        <div className="card p-5 space-y-4">
+          <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            Saved in this browser. Paddock Pulse ranks matching stories first. Changing this list changes the briefing fingerprint, so the saved briefing is marked stale until you write it again. There is no account.
+          </p>
+          <fieldset>
+            <legend className="text-sm font-medium mb-2" style={{ color: 'var(--color-text-primary)' }}>Drivers</legend>
+            <div className="flex flex-wrap gap-2">
+              {(drivers?.items ?? []).map(row => (
+                <label key={row.driver.id} className="text-xs flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={watch.drivers.includes(row.driver.family_name)}
+                    onChange={() => toggleWatch('drivers', row.driver.family_name)}
+                  />
+                  {row.driver.family_name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend className="text-sm font-medium mb-2" style={{ color: 'var(--color-text-primary)' }}>Constructors</legend>
+            <div className="flex flex-wrap gap-2">
+              {(constructors?.items ?? []).map(row => (
+                <label key={row.constructor.id} className="text-xs flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={watch.constructors.includes(row.constructor.name)}
+                    onChange={() => toggleWatch('constructors', row.constructor.name)}
+                  />
+                  {row.constructor.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend className="text-sm font-medium mb-2" style={{ color: 'var(--color-text-primary)' }}>Briefing categories</legend>
+            <div className="flex flex-wrap gap-2">
+              {STORY_CATEGORIES.map(category => (
+                <label key={category} className="text-xs flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={watch.categories.includes(category)}
+                    onChange={() => toggleWatch('categories', category)}
+                  />
+                  {category.replace('_', ' ')}
+                </label>
+              ))}
+            </div>
+          </fieldset>
         </div>
       </section>
 

@@ -58,6 +58,7 @@ class InvestigationRead(BaseModel):
     evidence: list[EvidenceOut] = Field(default_factory=list)
     discovery: list[DiscoveryHitOut] = Field(default_factory=list)
     discovery_error: str | None = None
+    research_status: str | None = None
     story_id: UUID | None = None
     parent_id: UUID | None = None
     model_provider: str | None = None

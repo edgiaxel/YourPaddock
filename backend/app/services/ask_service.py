@@ -26,7 +26,6 @@ from app.ai.answering import (
 )
 from app.ai.base import LLMError, LLMProvider, LLMUnavailableError
 from app.core.config import Settings
-from app.integrations.discovery import discover as discover_sources
 from app.core.errors import AppError
 from app.core.text import fold
 from app.db.enums import InvestigationStatus, RefreshTrigger
@@ -38,6 +37,7 @@ from app.db.repositories.news import NewsRow
 from app.db.session import Database
 from app.schemas.ask import DiscoveryHitOut, EvidenceOut, InvestigationRead, StatementOut
 from app.services.entities import EntityMatcher
+from app.services.research import ResearchTrace, needs_live_research, run_research
 from app.services.refresh_service import RefreshAlreadyRunningError, RefreshService, RefreshTooSoonError
 from app.sources.editorial_rss import FEEDS as EDITORIAL_FEEDS
 from app.sources.f1_news import SLUG as NEWS_SLUG
@@ -120,14 +120,43 @@ class AskService:
             stories = await inv_repo.story_ids_for_items(session, [row.item.id for row in ranked])
 
         snippets = _snippets(ranked, claims, stories)
+        if needs_live_research(question=question, stored_count=len(snippets), discover=discover):
+            async with self._db.session_scope() as session:
+                research = await run_research(
+                    session,
+                    self._settings,
+                    question=question,
+                    phrases=phrases,
+                    tokens=tokens,
+                    stored_count=len(snippets),
+                    discover=discover,
+                )
+            if research.evidence_ids:
+                extra_ids = [UUID(item_id) for item_id in research.evidence_ids]
+                async with self._db.session_scope() as session:
+                    extra_rows = await news_repo.load_news_rows(session, extra_ids)
+                    extra_claims = await news_repo.claims_for_items(session, extra_ids)
+                    extra_stories = await inv_repo.story_ids_for_items(session, extra_ids)
+                known = {row.item.id for row in ranked}
+                merged = ranked + [row for row in extra_rows if row.item.id not in known]
+                claims = {**claims, **extra_claims}
+                stories = {**stories, **extra_stories}
+                snippets = _snippets(merged[:MAX_EVIDENCE], claims, stories)
+        else:
+            research = ResearchTrace(
+                status="stored_only",
+                note="Stored articles were enough. No live search ran.",
+            )
         validated: ValidatedAnswer | None = None
         error: str | None = None
         latency: int | None = None
         status = InvestigationStatus.COMPLETED
         attempted = bool(snippets and self._llm)
+        research_note = research.note if research else None
+        answer_note = " ".join(part for part in (fresh_note, research_note) if part) or None
         if not snippets:
             validated = ValidatedAnswer(unresolved=["No stored articles matched this question."])
-            answer = render_answer(validated, extra_note=fresh_note)
+            answer = render_answer(validated, extra_note=answer_note)
             payload = _payload(validated, None)
         elif self._llm is None:
             status = InvestigationStatus.FAILED
@@ -145,7 +174,7 @@ class AskService:
                 )
                 validated = validate_answer(output, snippets)
                 latency = response.latency_ms
-                answer = render_answer(validated, extra_note=fresh_note)
+                answer = render_answer(validated, extra_note=answer_note)
                 payload = _payload(validated, latency)
             except LLMUnavailableError as exc:
                 status = InvestigationStatus.FAILED
@@ -158,10 +187,19 @@ class AskService:
                 answer = None
                 payload = _payload(ValidatedAnswer(), None)
 
-        if discover:
-            hits, discovery_error = await discover_sources(self._settings, question)
-            payload["discovery"] = hits
-            payload["discovery_error"] = discovery_error
+        payload["research"] = research.as_dict()
+        payload["discovery"] = [
+            {
+                "title": item["title"],
+                "url": item["url"],
+                "snippet": None,
+                "provider": research.provider or "search",
+                "verified": False,
+            }
+            for item in research.discovered
+            if not item.get("accepted")
+        ]
+        payload["discovery_error"] = research.note if research.status in {"failed", "partial_failure", "unavailable"} else None
         used = validated.used_labels if validated else set()
         async with self._db.session_scope() as session:
             row = await inv_repo.get_investigation(session, investigation_id)
@@ -226,6 +264,7 @@ class AskService:
             ],
             discovery=[DiscoveryHitOut.model_validate(item) for item in payload.get("discovery") or []],
             discovery_error=payload.get("discovery_error"),
+            research_status=(payload.get("research") or {}).get("research_status"),
             story_id=row.story_id,
             parent_id=row.parent_id,
             model_provider=row.model_provider,

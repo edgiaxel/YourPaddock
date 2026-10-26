@@ -163,7 +163,7 @@ export default function AskPage() {
             onChange={event => setDiscover(event.target.checked)}
             disabled={loading}
           />
-          Search for extra source links (unverified)
+          Search permitted news sites if stored articles are not enough
         </label>
       </form>
 
@@ -219,6 +219,11 @@ export default function AskPage() {
               <p className="text-[11px] mt-2" style={{ color: 'var(--color-text-secondary)' }}>
                 {investigation.model_provider} · {investigation.model_name}
                 {investigation.latency_ms != null ? ` · ${(investigation.latency_ms / 1000).toFixed(1)}s` : ''}
+              </p>
+            )}
+            {investigation.research_status && (
+              <p className="text-xs mt-2" style={{ color: 'var(--color-text-secondary)' }}>
+                Research: {investigation.research_status.replaceAll('_', ' ')}
               </p>
             )}
             {investigation.discovery_error && (

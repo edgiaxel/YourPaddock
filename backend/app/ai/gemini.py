@@ -35,7 +35,9 @@ class GeminiProvider:
             transport=self._transport,
         )
 
-    async def generate_json(self, *, system: str, prompt: str, schema: dict[str, Any]) -> LLMResponse:
+    async def generate_json(
+        self, *, system: str, prompt: str, schema: dict[str, Any], max_tokens: int = 700,
+    ) -> LLMResponse:
         if not self._api_key:
             raise LLMUnavailableError("GEMINI_API_KEY is not set.")
         payload = {
@@ -43,6 +45,7 @@ class GeminiProvider:
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
                 "temperature": 0,
+                "maxOutputTokens": max_tokens,
                 "responseMimeType": "application/json",
                 "responseSchema": schema,
             },

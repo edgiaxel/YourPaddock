@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { PageLayout } from '../components/PageLayout'
 import { RaceDetailView } from '../components/RaceDetailView'
+import { TrendCharts } from '../components/TrendCharts'
 import { Badge, EmptyState, ErrorState, Skeleton } from '../components/ui'
 import {
   api,
@@ -20,6 +21,7 @@ import {
   type DriverStandingsResponse,
   type ConstructorStandingsResponse,
   type RaceSummaryOut,
+  type TrendsResponse,
 } from '../lib/api'
 import { POPULAR_TIMEZONES, useTimezone } from '../lib/timezone'
 
@@ -39,6 +41,7 @@ export default function RacesPage() {
   const [driverStandings, setDriverStandings] = useState<DriverStandingsResponse | null>(null)
   const [constructorStandings, setConstructorStandings] =
     useState<ConstructorStandingsResponse | null>(null)
+  const [trends, setTrends] = useState<TrendsResponse | null>(null)
 
   // Loading & error states
   const [loading, setLoading] = useState<boolean>(true)
@@ -58,6 +61,7 @@ export default function RacesPage() {
       setCalendar(cal)
       setDriverStandings(dStandings)
       setConstructorStandings(cStandings)
+      api.getTrends(cal.season ?? season, 5).then(setTrends).catch(() => setTrends(null))
       setError(null)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to load race data.'
@@ -267,6 +271,9 @@ export default function RacesPage() {
           {/* TAB 1: CALENDAR VIEW */}
           {activeTab === 'calendar' && (
             <div className="space-y-8 animate-fade-in">
+              {trends && trends.driver_points_by_round.length > 0 && (
+                <TrendCharts trends={trends} variant="race" />
+              )}
               {/* Next Race Spotlight Card */}
               {nextRace && (
                 <div

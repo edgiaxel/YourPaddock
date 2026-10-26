@@ -70,6 +70,14 @@ class ReportLabel(StrEnum):
     RUMOUR = "rumour"  # the item itself presents the information as unconfirmed
 
 
+class BriefingStatus(StrEnum):
+    """Lifecycle of one Paddock Pulse row. A ready row is never deleted by a later failure."""
+
+    GENERATING = "generating"
+    READY = "ready"
+    FAILED = "failed"
+
+
 class ExtractionStatus(StrEnum):
     PENDING = "pending"  # rule-based processing done; model extraction not run yet
     COMPLETED = "completed"  # model extraction stored

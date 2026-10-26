@@ -225,7 +225,7 @@ class FakeLLM:
         self.outputs = list(outputs)
         self.calls: list[str] = []
 
-    async def generate_json(self, *, system: str, prompt: str, schema: dict) -> LLMResponse:
+    async def generate_json(self, *, system: str, prompt: str, schema: dict, max_tokens: int = 700) -> LLMResponse:
         self.calls.append(prompt)
         if not self.outputs:
             raise LLMError("No scripted output left.")

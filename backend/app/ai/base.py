@@ -45,7 +45,9 @@ class LLMProvider(Protocol):
     provider: str
     model: str
 
-    async def generate_json(self, *, system: str, prompt: str, schema: dict[str, Any]) -> LLMResponse:
+    async def generate_json(
+        self, *, system: str, prompt: str, schema: dict[str, Any], max_tokens: int = 700,
+    ) -> LLMResponse:
         """Return model text constrained (where supported) to ``schema``. Raises ``LLMError``."""
         ...
 

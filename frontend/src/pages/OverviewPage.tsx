@@ -4,20 +4,27 @@ import { ChevronRight, MapPin, MessageSquare, Trophy, Users } from 'lucide-react
 import { PageLayout, SectionDivider } from '../components/PageLayout'
 import { RefreshControl } from '../components/RefreshControl'
 import { FreshnessNotice, NewsItemCard, StoryCardView } from '../components/news'
+import { PulseSection } from '../components/PulseSection'
+import { TrendCharts } from '../components/TrendCharts'
 import { Skeleton } from '../components/ui'
-import { ApiError, api, type OverviewResponse } from '../lib/api'
+import { ApiError, api, type OverviewResponse, type TrendsResponse } from '../lib/api'
 import { useTimezone } from '../lib/timezone'
+import { watchlistQuery } from '../lib/watchlist'
 
 export default function OverviewPage() {
   const { formatDateTime, getRelativeTime } = useTimezone()
   const [overview, setOverview] = useState<OverviewResponse | null>(null)
+  const [trends, setTrends] = useState<TrendsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(() => {
     api
-      .getOverview()
-      .then(setOverview)
+      .getOverview(watchlistQuery())
+      .then(data => {
+        setOverview(data)
+        api.getTrends(data.season, 5).then(setTrends).catch(() => setTrends(null))
+      })
       .catch((caught: unknown) => {
         setError(caught instanceof ApiError ? caught.message : 'Could not load overview.')
       })
@@ -27,6 +34,20 @@ export default function OverviewPage() {
   useEffect(() => {
     load()
   }, [load])
+
+  useEffect(() => {
+    if (overview?.pulse?.state !== 'generating') return
+    let ticks = 0
+    const timer = window.setInterval(() => {
+      ticks += 1
+      if (ticks > 40) {
+        window.clearInterval(timer)
+        return
+      }
+      load()
+    }, 4000)
+    return () => window.clearInterval(timer)
+  }, [overview?.pulse?.state, load])
 
   const nextRace = overview?.next_race
   const nextRel = nextRace?.sessions[0]?.starts_at ? getRelativeTime(nextRace.sessions[0].starts_at) : null
@@ -52,6 +73,14 @@ export default function OverviewPage() {
         <RefreshControl onSettled={load} />
       </section>
 
+      <PulseSection
+        pulse={overview?.pulse ?? null}
+        loading={loading && !overview}
+        refreshStatus={overview?.latest_refresh?.status ?? null}
+        sourceFailures={(overview?.news_sources ?? []).filter(source => source.last_error).map(source => source.name)}
+        onChange={load}
+      />
+      {trends && trends.driver_points_by_round.length > 0 && <TrendCharts trends={trends} variant="overview" />}
       {overview && <FreshnessNotice sources={overview.news_sources} />}
       {error && (
         <p className="text-xs mb-6" style={{ color: 'var(--color-error)' }} role="alert">

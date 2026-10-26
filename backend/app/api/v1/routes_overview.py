@@ -1,11 +1,13 @@
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_session
+from app.api.deps import get_database, get_session
 from app.core.config import Settings, get_settings
+from app.core.errors import AppError
+from pydantic import BaseModel
 from app.db.models import RefreshRun, Source
 from app.db.repositories import f1_data
 from app.db.repositories.news import NewsQuery, StoryQuery
@@ -16,18 +18,33 @@ from app.schemas.f1 import (
     DriverOut,
     DriverStandingOut,
     OverviewResponse,
+    PulseOut,
     RaceSummaryOut,
     SessionOut,
 )
 from app.services import news_service
+from app.services.pulse_service import describe_pulse, generate_if_needed
 
 router = APIRouter(prefix="/overview")
+
+
+class PulseRegenRequest(BaseModel):
+    drivers: list[str] = []
+    constructors: list[str] = []
+    categories: list[str] = []
+
+
+def _csv(value: str) -> list[str]:
+    return [part.strip() for part in value.split(",") if part.strip()]
 
 
 @router.get("", response_model=OverviewResponse)
 async def get_overview(
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
+    drivers: str = Query(default=""),
+    constructors: str = Query(default=""),
+    categories: str = Query(default=""),
 ) -> OverviewResponse:
     """Consolidated overview: next race, championship snapshot, and refresh freshness."""
     available = await f1_data.get_available_seasons(session)
@@ -113,6 +130,13 @@ async def get_overview(
     )
     changes = await news_service.changes(session, settings)
     latest_refresh = await news_service.latest_refresh_brief(session)
+    pulse = PulseOut.model_validate(await describe_pulse(
+        session,
+        settings,
+        drivers=_csv(drivers),
+        constructors=_csv(constructors),
+        categories=_csv(categories),
+    ))
 
     return OverviewResponse(
         season=selected_season,
@@ -126,4 +150,38 @@ async def get_overview(
         changes=changes,
         latest_refresh=latest_refresh,
         news_sources=top_news.sources,
+        pulse=pulse,
     )
+
+
+@router.post("/pulse", status_code=202)
+async def regenerate_pulse(
+    request: Request,
+    background: BackgroundTasks,
+    body: PulseRegenRequest | None = None,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, str]:
+    """Ask for a new briefing from the current evidence. Returns before the model runs."""
+    prefs = body or PulseRegenRequest()
+    if settings.llm_provider == "none":
+        raise AppError(409, "model_disabled", "No model is configured, so a briefing cannot be generated.")
+    current = await describe_pulse(
+        session,
+        settings,
+        drivers=prefs.drivers,
+        constructors=prefs.constructors,
+        categories=prefs.categories,
+    )
+    if current["state"] == "generating":
+        raise AppError(409, "briefing_in_progress", "A briefing is already being written.")
+    background.add_task(
+        generate_if_needed,
+        get_database(request),
+        settings,
+        force=True,
+        drivers=prefs.drivers,
+        constructors=prefs.constructors,
+        categories=prefs.categories,
+    )
+    return {"state": "generating"}

@@ -94,18 +94,34 @@ Keep `LLM_PROVIDER=ollama` in `.env` and restart the API. One answer on CPU is o
 
 | Route | What it is |
 |---|---|
-| `/` | Next race, championship snapshot, newest developments, source freshness |
+| `/` | Next race, Paddock Pulse briefing, championship snapshot, newest developments, source freshness |
 | `/news` | Article cards. The title opens the publisher. Development opens the stored story. |
 | `/stories/:id` | The article text we are allowed to keep, plus the link back to the publisher |
-| `/races` | Calendar, results, and standings from Jolpica. No model is involved. |
+| `/races` | Calendar, results, standings, and grand prix points trends from Jolpica. No model is involved. |
 | `/ask` | A question answered from stored articles, with citations checked in code |
 | `/settings` | Timezone and which optional integrations are configured |
+
+## Trends
+
+`GET /api/v1/trends?season=2026&window=5` sums stored grand prix results in round order. Overview shows two charts: points over the last five completed rounds, and finishing position for the driver with the most stored race points. Retirements and did-not-starts are marked and are not drawn as a finishing position. The charts are not official championship totals, because sprint results are not stored. Qualifying versus finish is not charted: qualifying classification is not in the database. The starting grid is not used as a substitute.
+
+A forecast is not implemented. The coverage check is `docs/forecasting-feasibility.md`.
+
+## Watchlist
+
+Settings can follow driver family names, constructor names, and story categories. The list stays in this browser (`localStorage`). Overview sends it with the briefing request. Paddock Pulse ranks matching stories first, and the briefing fingerprint includes the list, so a change marks the saved briefing stale until you write it again. A scheduled refresh does not know the browser list, so it still builds the default briefing.
+
+## Paddock Pulse
+
+After a refresh that stores new or updated records, and only when a model is configured, the API writes a briefing in the background. Overview reads the saved briefing. Opening the page does not call the model.
+
+The briefing is skipped when the selected stories and standings fingerprint has not changed. A failed generation leaves the previous successful briefing in place. `POST /api/v1/overview/pulse` asks for a new one and returns before the model finishes. With `LLM_PROVIDER=none`, including on Render, no briefing is generated.
 
 ## How an answer is built
 
 Retrieval is SQL, not an agent. The question is folded (`redbull` becomes `red bull`), weak words such as `latest` are dropped, and the remaining words are matched against titles, excerpts, stored article text, and claims. Gemma receives that evidence pack and must cite labels such as `S1`. The validator drops unknown labels, invented URLs, and statements the cited text does not support. If the pack has articles but none state the exact point, the prompt asks for one inference that starts with `Assumption:`, and the page labels it that way.
 
-Checking "Check Formula 1, BBC, Motorsport.com, Autosport, and RaceFans before answering" refreshes those feeds first and does not run extraction on that pass. "Search for extra source links" calls SerpApi or Browserbase Search only when that key is set. Those links are unverified and are not evidence.
+Checking "Check Formula 1, BBC, Motorsport.com, Autosport, and RaceFans before answering" refreshes those feeds first and does not run extraction on that pass. If stored articles are thin, or the question asks what is latest, Ask can search SerpApi (or Browserbase Search when SerpApi is not set). At most three queries and five https pages on the permitted news hosts. Snippets are not evidence. A page counts only after it is fetched and parsed. The investigation stores the research status: stored only, live search completed, partial failure, unavailable, or failed.
 
 ## Sources
 

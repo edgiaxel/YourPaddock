@@ -379,6 +379,31 @@ export interface ChangesResponse {
   structured: StructuredChange[]
 }
 
+export interface PulseDevelopment {
+  title: string
+  reported: string
+  why_it_matters: string
+  story_id: string
+  source_item_ids: string[]
+  confidence: string
+  status: string
+  source_count: number
+}
+
+export interface PulseOut {
+  state: 'fresh' | 'stale' | 'generating' | 'failed' | 'unavailable' | 'disabled' | string
+  model_enabled: boolean
+  headline: string | null
+  developments: PulseDevelopment[]
+  open_questions: string[]
+  watch_items: string[]
+  generated_at: string | null
+  model_provider: string | null
+  model_name: string | null
+  prompt_version: string | null
+  error: string | null
+}
+
 export interface OverviewResponse {
   season: number
   next_race: RaceSummaryOut | null
@@ -391,6 +416,7 @@ export interface OverviewResponse {
   changes: ChangesResponse | null
   latest_refresh: RefreshBrief | null
   news_sources: SourceFreshness[]
+  pulse: PulseOut | null
 }
 
 export interface RefreshAccepted {
@@ -474,6 +500,40 @@ export interface DiscoveryHit {
   verified: boolean
 }
 
+export interface TrendsResponse {
+  season: number
+  available_seasons: number[]
+  window: number
+  attribution: string
+  last_updated_at: string | null
+  note: string
+  qualifying_vs_finish: null
+  qualifying_reason: string
+  gaps: { round_number: number; race_name: string; reason: string }[]
+  driver_points_by_round: {
+    key: string
+    name: string
+    total: number
+    points: { round_number: number; race_name: string; earned: number; cumulative: number }[]
+  }[]
+  constructor_points_by_round: {
+    key: string
+    name: string
+    total: number
+    points: { round_number: number; race_name: string; earned: number; cumulative: number }[]
+  }[]
+  recent_points: {
+    last: number
+    rounds: { round_number: number; race_name: string }[]
+    drivers: { key: string; name: string; points: number }[]
+  }
+  finish_trend: {
+    key: string
+    name: string
+    rounds: { round_number: number; race_name: string; position: number | null; outcome: string; status: string | null }[]
+  }[]
+}
+
 export interface IntegrationStatus {
   integrations: {
     sentry: boolean
@@ -494,6 +554,7 @@ export interface InvestigationRead {
   evidence: AskEvidence[]
   discovery: DiscoveryHit[]
   discovery_error: string | null
+  research_status: string | null
   story_id: string | null
   parent_id: string | null
   model_provider: string | null
@@ -607,7 +668,11 @@ export const api = {
   getConstructorStandings: (season?: number, round?: number): Promise<ConstructorStandingsResponse> =>
     request<ConstructorStandingsResponse>(`/api/v1/standings/constructors${qs({ season, round })}`),
 
-  getOverview: (): Promise<OverviewResponse> => request<OverviewResponse>('/api/v1/overview'),
+  getOverview: (query = ''): Promise<OverviewResponse> => request<OverviewResponse>(`/api/v1/overview${query}`),
+  regeneratePulse: (body: { drivers: string[]; constructors: string[]; categories: string[] }): Promise<{ state: string }> =>
+    request<{ state: string }>('/api/v1/overview/pulse', { method: 'POST', body: JSON.stringify(body) }),
+  getTrends: (season?: number, window = 5): Promise<TrendsResponse> =>
+    request<TrendsResponse>(`/api/v1/trends?window=${window}${season ? `&season=${season}` : ''}`),
 
   getNews: (query: NewsQuery = {}): Promise<NewsListResponse> =>
     request<NewsListResponse>(`/api/v1/news${newsQs(query)}`),

@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     # Used only when LLM_PROVIDER=gemini. Never selected automatically.
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-2.5-flash"
-    llm_timeout_seconds: float = Field(default=180.0, gt=0, le=900)
+    llm_timeout_seconds: float = Field(default=420.0, gt=0, le=900)
     llm_num_ctx: int = Field(default=4096, ge=1024, le=32768)
 
     # Item processing after each refresh. Model extraction is slow on CPU, so it is bounded per

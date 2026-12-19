@@ -1,7 +1,8 @@
 import React from 'react';
-import { Composition } from 'remotion';
+import { Composition, Still } from 'remotion';
 import { YourPaddockDemoComposition } from './Composition';
 import { THEME } from './theme';
+import { Thumbnail } from './Thumbnail';
 
 export const RemotionRoot: React.FC = () => {
   const totalFrames =
@@ -20,6 +21,12 @@ export const RemotionRoot: React.FC = () => {
         component={YourPaddockDemoComposition}
         durationInFrames={totalFrames}
         fps={THEME.timing.fps}
+        width={1920}
+        height={1080}
+      />
+      <Still
+        id="Thumbnail"
+        component={Thumbnail}
         width={1920}
         height={1080}
       />
